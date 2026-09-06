@@ -4101,6 +4101,9 @@ async function sendOnlineHeartbeat(){
   }finally{clearTimeout(timer);}
 }
 function startOnlinePresence(){
+  const cluster=$('online-status')?.closest('.status-cluster');
+  if(!/^https?:$/.test(location.protocol))return;
+  if(cluster)cluster.hidden=false;
   sendOnlineHeartbeat();
   setInterval(sendOnlineHeartbeat,ONLINE_HEARTBEAT_MS);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastOnlineHeartbeat>5000)sendOnlineHeartbeat();});

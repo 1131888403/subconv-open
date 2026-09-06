@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.1.0 — 2026-09-07
+
+- Add the refreshed hero, sticky five-step workflow navigation, and service-health display.
+- Add a privacy-preserving online visitor count with a 30-second heartbeat and 90-second expiry.
+- Hide server-only status indicators when the standalone HTML file is opened offline.
+- Link the public GitHub repository from the website header.
 - Port the author byline and inline smiley logo from the private build (avatar embedded as base64, no extra request).
 - Restore the "single output format" guard in `createConvertedRelay`, dropped when the maintainer relay was made optional.
 - Fix a `ReferenceError` in `createRelay`: the button-state line was lost during relay sanitization while its `finally` block still referenced it.
