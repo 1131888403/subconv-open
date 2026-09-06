@@ -32,6 +32,8 @@
 | `/health` | 健康检查 |
 | `/my-fetch?url=<订阅地址>&ua=<客户端UA>&tag=<off|host|ip|port>` | 实时抓取并透传/标注上游内容（Nginx 注入 Token，Token 不出现在浏览器） |
 | `/my-create?url=<订阅地址>&ua=<客户端UA>&tag=<off|host|ip|port>` | 创建一个随机 opaque 中转 ID，并保存可选节点名标注模式，返回 `{"id":"..."}` |
+| `POST /online/heartbeat` | 接收匿名浏览器 ID，并返回最近 90 秒的在线人数；请求体最大 1 KB |
+| `GET /online/count` | 只读查询当前在线人数；响应禁止缓存 |
 | `/sub/<id>` | 客户端可直接使用的订阅链接；服务端按保存的 URL/UA/tag 实时回源 |
 | `/fetch` | 内部接口，需显式携带服务端 Token，不作为公开入口 |
 

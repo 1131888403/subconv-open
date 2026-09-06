@@ -2287,6 +2287,7 @@ var qrcode = function() {
 
 }();
 
+
 // == /QR library ==
 "use strict";
 /* ================= 通用工具 ================= */
@@ -2493,6 +2494,7 @@ function clean(o){
   return o;
 }
 
+
 /* ================= URI → Node ================= */
 function fragName(f){
   if(!f) return '';
@@ -2667,6 +2669,7 @@ function parseURI(uri){
   return null;
 }
 
+
 /* ================= Surge CONF → Node ================= */
 function surgeSections(text){
   const res={}; let cur=null;
@@ -2782,6 +2785,7 @@ function surgeLine(l){
   }catch(e){ console.warn('surge line fail:',l,e); }
   return null;
 }
+
 
 /* ============ 节点名标注：出口地址 / 复用检测 ============ */
 /* 目的：一眼看出哪些节点其实连的是同一台机器（同 server:port）。
@@ -2985,6 +2989,7 @@ async function resolveNodeIPs(btn){
   }catch(e){ if(m){m.className='msg err';m.textContent='解析 IP 失败：'+e.message;} }
   finally{ if(btn){btn.disabled=false;btn.textContent=old;} }
 }
+
 
 /* ============ 节点删减：手动隐藏 / 规则删除 / 复用去重 ============ */
 /* 设计约定（改动前请先读）：
@@ -3247,6 +3252,7 @@ function exportFilteredSubscription(){
   $('result-card').scrollIntoView({behavior:'smooth',block:'start'});
 }
 
+
 /* ================= Clash dict → Node ================= */
 function clashNode(p){
   if(!p||typeof p!=='object'||!p.type||!p.server) return null;
@@ -3434,6 +3440,7 @@ function dedupeNames(list){
     else seen[base]=0;
   });
 }
+
 
 /* ================= Node → URI ================= */
 function node2uri(n){
@@ -3664,6 +3671,7 @@ function node2sing(n){
   }
   return clean(o);
 }
+
 
 /* ================= 地区识别 ================= */
 const CN2CC={'香港':'HK','澳门':'MO','台湾':'TW','美国':'US','日本':'JP','韩国':'KR','新加坡':'SG',
@@ -4050,6 +4058,7 @@ function buildV2Ray(list,opt){
   return list.map(node2uri).filter(Boolean).join('\n');
 }
 
+
 // Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
 const SELF_HOSTED_RELAY = '';
 
@@ -4059,6 +4068,44 @@ function dl(blob,name){
   setTimeout(()=>{ URL.revokeObjectURL(u); a.remove(); },800);
 }
 function $(id){ return document.getElementById(id); }
+const ONLINE_HEARTBEAT_MS=30000;
+const ONLINE_REQUEST_TIMEOUT_MS=5000;
+let onlineVisitorId='';
+let lastOnlineHeartbeat=0;
+function getOnlineVisitorId(){
+  if(onlineVisitorId)return onlineVisitorId;
+  const key='subconv-online-visitor-v1';
+  try{onlineVisitorId=localStorage.getItem(key)||'';}catch(_e){}
+  if(!/^[A-Za-z0-9_-]{16,64}$/.test(onlineVisitorId)){
+    const bytes=new Uint8Array(18);
+    if(globalThis.crypto?.getRandomValues)crypto.getRandomValues(bytes);
+    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+    onlineVisitorId='v_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    try{localStorage.setItem(key,onlineVisitorId);}catch(_e){}
+  }
+  return onlineVisitorId;
+}
+async function sendOnlineHeartbeat(){
+  const status=$('online-status'); if(!status)return;
+  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),ONLINE_REQUEST_TIMEOUT_MS);
+  try{
+    const r=await fetch('/online/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:getOnlineVisitorId()}),cache:'no-store',credentials:'same-origin',signal:ctrl.signal});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const data=await r.json(); if(!Number.isInteger(data.online)||data.online<0)throw Error('invalid response');
+    status.classList.remove('unavailable');
+    status.innerHTML='👥 <span><strong>'+data.online+'</strong> 人在线</span>';
+    lastOnlineHeartbeat=Date.now();
+  }catch(_e){
+    status.classList.add('unavailable');
+    status.innerHTML='👥 <span>在线人数暂不可用</span>';
+  }finally{clearTimeout(timer);}
+}
+function startOnlinePresence(){
+  sendOnlineHeartbeat();
+  setInterval(sendOnlineHeartbeat,ONLINE_HEARTBEAT_MS);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastOnlineHeartbeat>5000)sendOnlineHeartbeat();});
+  window.addEventListener('online',sendOnlineHeartbeat);
+}
 let SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
 function humanBytes(n){ if(n==null) return '未知'; const u=['B','KB','MB','GB','TB']; let x=Number(n)||0,i=0; while(x>=1024&&i<4){x/=1024;i++;} return (i?x.toFixed(2):Math.round(x))+' '+u[i]; }
 function renderMeta(){
@@ -4185,7 +4232,7 @@ function gen(){
 /* ================= 演示数据 ================= */
 function loadDemo(){ const uris=['vless://11111111-2222-3333-4444-555555555555@hk01.example.com:54183?encryption=none&security=reality&type=tcp&sni=demo.example.com&pbk=wfREB0000000000000000000000000000000000000000000000&sid=9480bd1f859c1e#HK01-Demo','vmess://'+b64e(JSON.stringify({v:'2',ps:'US01-WS-Demo',add:'us.example.com',port:'443',id:'b2c3d4e5-f6a7-8901-bcde-f12345678901',net:'ws',path:'/vmess',tls:'tls'}))]; switchTab('text'); $('i-text').value=uris.join('\n'); run(); }
 function switchTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));$('p-'+t).classList.add('on');}
-window.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));document.querySelectorAll('.choice').forEach(x=>x.onclick=()=>{if(x.dataset.nt){document.querySelectorAll('#nametag-mode .choice').forEach(y=>{const on=y===x;y.classList.toggle('on',on);y.setAttribute('aria-pressed',String(on));});NAMETAG.mode=x.dataset.nt;NAMETAG.markDup=x.dataset.nt!=='off';refreshNameTags();return;}if(x.dataset.fd){toggleDupDrop();return;}const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));});$('i-url').addEventListener('input',resetUrlResults);$('i-fetch').onchange=()=>{const custom=$('i-fetch').value==='custom';$('i-proxy').style.display=custom?'block':'none';$('custom-hint').style.display=custom?'block':'none';$('ua-hint').textContent=custom?'自定义代理 URL 支持 {url}（订阅地址）和 {ua}（所选客户端 UA）两个占位符；代理服务需负责转发 UA。':'我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可切换 Clash Meta、Clash Verge、v2rayN 或 sing-box 后重试。';};const u=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');if(u){switchTab('url');$('i-url').value=u;}});
+window.addEventListener('DOMContentLoaded',()=>{startOnlinePresence();document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));document.querySelectorAll('.choice').forEach(x=>x.onclick=()=>{if(x.dataset.nt){document.querySelectorAll('#nametag-mode .choice').forEach(y=>{const on=y===x;y.classList.toggle('on',on);y.setAttribute('aria-pressed',String(on));});NAMETAG.mode=x.dataset.nt;NAMETAG.markDup=x.dataset.nt!=='off';refreshNameTags();return;}if(x.dataset.fd){toggleDupDrop();return;}const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));});$('i-url').addEventListener('input',resetUrlResults);$('i-fetch').onchange=()=>{const custom=$('i-fetch').value==='custom';$('i-proxy').style.display=custom?'block':'none';$('custom-hint').style.display=custom?'block':'none';$('ua-hint').textContent=custom?'自定义代理 URL 支持 {url}（订阅地址）和 {ua}（所选客户端 UA）两个占位符；代理服务需负责转发 UA。':'我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可切换 Clash Meta、Clash Verge、v2rayN 或 sing-box 后重试。';};const u=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');if(u){switchTab('url');$('i-url').value=u;}});
 
 /* ================= 二维码（纯前端本地生成） =================
  * 依赖 vendor/qrcode.js（Kazuhiko Arase 的 qrcode-generator，MIT License）。

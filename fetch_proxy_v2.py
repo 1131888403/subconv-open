@@ -147,6 +147,9 @@ NEG_TTL = 30             # do not hammer an upstream that just failed
 STALE_GRACE = 86400      # keep serving the last good copy for a day
 CACHE_MAX = 64
 CACHE_DIR = '/var/lib/subconv-fetch/cache'
+ONLINE_TTL = 90
+ONLINE_MAX = 10000
+VISITOR_ID_RE = re.compile(r'^[A-Za-z0-9_-]{16,64}$')
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -624,7 +627,42 @@ def decode_bytes(data, ctype):
     return data.decode('utf-8', 'replace')
 
 
+class OnlineTracker:
+    """Thread-safe, bounded presence tracker without persistent identifiers."""
+
+    def __init__(self, ttl=ONLINE_TTL, limit=ONLINE_MAX):
+        self.ttl = ttl
+        self.limit = limit
+        self.lock = threading.Lock()
+        self.seen = {}
+
+    def _purge_locked(self, now):
+        expired = [visitor_id for visitor_id, seen_at in self.seen.items()
+                   if now - seen_at >= self.ttl]
+        for visitor_id in expired:
+            self.seen.pop(visitor_id, None)
+
+    def heartbeat(self, visitor_id, now=None):
+        if not isinstance(visitor_id, str) or not VISITOR_ID_RE.fullmatch(visitor_id):
+            raise ValueError('invalid visitor id')
+        now = time.time() if now is None else float(now)
+        with self.lock:
+            self._purge_locked(now)
+            if visitor_id not in self.seen and len(self.seen) >= self.limit:
+                oldest = min(self.seen, key=self.seen.get)
+                self.seen.pop(oldest, None)
+            self.seen[visitor_id] = now
+            return len(self.seen)
+
+    def count(self, now=None):
+        now = time.time() if now is None else float(now)
+        with self.lock:
+            self._purge_locked(now)
+            return len(self.seen)
+
+
 CACHE = Cache()
+ONLINE = OnlineTracker()
 
 
 def expected_format(ua):
@@ -829,7 +867,19 @@ class App(BaseHTTPRequestHandler):
 
     def send_cors(self):
         self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+
+    def send_json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()
+        self.send_response(code)
+        self.send_cors()
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
 
     def error_json(self, code, message, **extra):
         body = {'error': message}
@@ -939,6 +989,32 @@ class App(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def do_POST(self):
+        p = urllib.parse.urlsplit(self.path)
+        if p.path != '/online/heartbeat':
+            self.error_json(404, 'use /online/heartbeat')
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            self.error_json(400, 'invalid content length')
+            return
+        if length <= 0 or length > 1024:
+            self.error_json(413 if length > 1024 else 400, 'invalid request body')
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode('utf-8'))
+            visitor_id = payload.get('visitor_id') if isinstance(payload, dict) else None
+            online = ONLINE.heartbeat(visitor_id)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            self.error_json(400, 'invalid visitor id')
+            return
+        self.send_json(200, {
+            'online': online,
+            'ttl': ONLINE.ttl,
+            'updated_at': int(time.time()),
+        })
+
     def do_GET(self):
         p = urllib.parse.urlsplit(self.path)
         q = urllib.parse.parse_qs(p.query)
@@ -953,6 +1029,14 @@ class App(BaseHTTPRequestHandler):
                 'converter_error': None if CV_OK else globals().get('CV_ERR'),
                 'cache_dir': CACHE.dir,
             }).encode())
+            return
+
+        if p.path == '/online/count':
+            self.send_json(200, {
+                'online': ONLINE.count(),
+                'ttl': ONLINE.ttl,
+                'updated_at': int(time.time()),
+            })
             return
 
         if p.path.startswith('/sub/'):
@@ -1002,7 +1086,7 @@ class App(BaseHTTPRequestHandler):
             return
 
         if p.path not in ('/fetch', '/create'):
-            self.error_json(404, 'use /fetch, /create, /sub/<id>, /substat/<id> or /health')
+            self.error_json(404, 'use /fetch, /create, /sub/<id>, /substat/<id>, /online/count or /health')
             return
         if not self.token or q.get('token', [''])[0] != self.token:
             self.error_json(401, 'invalid token')

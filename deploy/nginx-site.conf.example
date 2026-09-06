@@ -1,3 +1,5 @@
+# Optional: define this zone inside nginx.conf's http {} block, then uncomment limit_req below:
+# limit_req_zone $binary_remote_addr zone=subconv_online:10m rate=12r/m;
 server {
     listen 80;
     server_name subconv.example.com;
@@ -12,6 +14,20 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/subconv.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     location = /health { proxy_pass http://127.0.0.1:8787/health; proxy_set_header Host $host; }
+    # Anonymous online-presence heartbeat and read-only count.
+    location = /online/heartbeat {
+        # limit_req zone=subconv_online burst=6 nodelay;
+        proxy_pass http://127.0.0.1:8787/online/heartbeat;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_cache off;
+        client_max_body_size 1k;
+    }
+    location = /online/count {
+        proxy_pass http://127.0.0.1:8787/online/count;
+        proxy_set_header Host $host;
+        proxy_cache off;
+    }
     # Set server_name and certificate paths for your domain.
     # Personal browser endpoint: Nginx keeps the upstream token server-side.
     # It accepts only URL + preset UA and forwards the token internally.
