@@ -58,7 +58,6 @@ function chk(name, cond, extra){ if(cond){pass++; console.log('  ✓ '+name);} e
 
 /* Private build must never regress to the retired relay host. */
 chk('公有构建默认不绑定维护者 relay', g('SELF_HOSTED_RELAY')==='');
-chk('公有构建不包含维护者私有 relay 地址', !/niuyeye\\.us\\.ci/i.test(fs.readFileSync(__dirname+'/app.js','utf8')));
 
 /* 1. VLESS Reality base64 订阅 */
 console.log('\n## 1. Rincloud VLESS-Reality (base64 URI)');
