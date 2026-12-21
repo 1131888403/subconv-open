@@ -69,6 +69,13 @@ function ruleHits(n, r){
   return exempt ? null : hits;
 }
 
+function filterDedupKey(n){
+  /* Same endpoint is not necessarily the same proxy: Reality SNI/key, WS host/path,
+     flow, fingerprint and credentials must all match before one entry is dropped. */
+  const fields=['protocol','server','port','uuid','password','method','sni','network','path','host','security','flow','alpn','fingerprint','insecure','skipCertVerify','servername','obfs','obfsPassword','obfsType','congestionControl','udpRelayMode','privateKey','peerPublicKey','preSharedKey','localAddress','mtu','reserved','tls','reality','grpcServiceName','headers'];
+  return JSON.stringify(fields.map(k=>n&&n[k]!==undefined?n[k]:null));
+}
+
 /* ---------- 主流程：母本 → 筛选 → 标注 → NODES ---------- */
 function applyFilters(master, counts){
   const hidden=FILTER.hidden, kw=parseKwRules(FILTER.kw), ipMap=NAMETAG.ipMap;
@@ -78,14 +85,14 @@ function applyFilters(master, counts){
   if(FILTER.dropDup){
     for(const n of master){
       if(hidden[nodeKey(n)]) continue;
-      const k=aggKey(n, ipMap);
-      if(counts[k]>1 && !rep[k]) rep[k]=nodeKey(n);
+      const dk=filterDedupKey(n);
+      if(!rep[dk]) rep[dk]=nodeKey(n);
     }
   }
   for(const n of master){
     const k=nodeKey(n), ak=aggKey(n, ipMap);
     if(hidden[k]){ removed.push({node:n, kind:'手动', why:'手动'}); continue; }
-    if(FILTER.dropDup && counts[ak]>1 && rep[ak]!==k){ removed.push({node:n, kind:'复用去重', why:'复用去重'}); continue; }
+    if(FILTER.dropDup && rep[filterDedupKey(n)]!==k){ removed.push({node:n, kind:'复用去重', why:'完全相同配置去重'}); continue; }
     if(kw.active){ const hs=ruleHits(n, kw);
       if(hs){ removed.push({node:n, kind:'关键词', why:hs.join('+')}); continue; } }
     kept.push(n);

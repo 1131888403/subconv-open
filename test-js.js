@@ -56,6 +56,10 @@ function show(t,v){ console.log('\n===== '+t+' ====='); console.log(v); }
 let pass=0, fail=0;
 function chk(name, cond, extra){ if(cond){pass++; console.log('  ✓ '+name);} else {fail++; console.log('  ✗ '+name+(extra?'  ['+extra+']':''));} }
 
+/* Private build must never regress to the retired relay host. */
+chk('公有构建默认不绑定维护者 relay', g('SELF_HOSTED_RELAY')==='');
+chk('公有构建不包含维护者私有 relay 地址', !/niuyeye\\.us\\.ci/i.test(fs.readFileSync(__dirname+'/app.js','utf8')));
+
 /* 1. VLESS Reality base64 订阅 */
 console.log('\n## 1. Rincloud VLESS-Reality (base64 URI)');
 let r=run(`loadContent(${JSON.stringify(rinB64)})`);
@@ -244,7 +248,7 @@ try{
   chk('makeQRCanvas 空文本返回 null', run('makeQRCanvas("")')===null);
 }catch(e){ chk('makeQRCanvas 空文本返回 null', false, e.message); }
 try{
-  chk('downQRBlob 返回 data URI', typeof run('downQRBlob("https://subconv.example.com/sub/test")')==='string');
+  chk('downQRBlob 返回 data URI', typeof run('downQRBlob("https://relay.example.invalid/sub/test")')==='string');
 }catch(e){ chk('downQRBlob 返回 data URI', false, e.message); }
 try{
   chk('qrTypeNumber 短链接', run('qrTypeNumber("https://example.com/sub/ab")')>=1 && run('qrTypeNumber("https://example.com/sub/ab")')<=40);
@@ -253,7 +257,7 @@ try{
   chk('showRelayQR 无链接不崩溃', true); run('document.getElementById("relay-url").value=""; showRelayQR()');
 }catch(e){ chk('showRelayQR 无链接不崩溃', false, e.message); }
 try{
-  run('document.getElementById("relay-url").value="https://subconv.example.com/sub/abc"; showRelayQR()');
+  run('document.getElementById("relay-url").value="https://relay.example.invalid/sub/abc"; showRelayQR()');
   chk('showRelayQR 生成后展示区可见', true);
 }catch(e){ chk('showRelayQR 生成后展示区可见', false, e.message); }
 
@@ -294,11 +298,12 @@ tn = taggedNames();
 chk('剩余 trojan 仍显示 复用3（基于母本计数）', tn[0] === 'A2【443 复用3】', tn[0]);
 chk('被删项记录原因=手动', run('FILTER_APPLIED.removed[0].why') === '手动', run('FILTER_APPLIED.removed[0].why'));
 
-/* —— 复用去重：每组只留第一个 —— */
+/* —— 精确去重：同端点但凭据不同是独立节点；完整参数相同才去重 —— */
 run('FILTER.hidden=Object.create(null);FILTER.dropDup=true;runFilter()');
-chk('去重后剩 3 组各 1 个', run('NODES.length') === 3, 'got ' + run('NODES.length'));
-chk('去重保留 A1', masterOf().length && run('NODES.map(n=>n._orig).join(",")') === 'A1,B1,🇺🇸 C9', run('NODES.map(n=>n._orig).join(",")'));
-chk('去重删 3 个且原因=复用去重', run('FILTER_APPLIED.removed.length') === 3 && run('FILTER_APPLIED.removed[0].why') === '复用去重');
+chk('不同凭据/连接参数的同端点节点全部保留', run('NODES.length') === 6, 'got ' + run('NODES.length'));
+chk('同端点不同配置不误删', run('NODES.map(n=>n._orig).join(",")') === 'A1,A2,A3,B1,B2,🇺🇸 C9', run('NODES.map(n=>n._orig).join(",")'));
+chk('不同配置不计为重复删除', run('FILTER_APPLIED.removed.length') === 0, 'got ' + run('FILTER_APPLIED.removed.length'));
+chk('完全相同配置仅保留一份', run('(function(){const x=Object.assign({},MASTER[0],{name:"A1 Copy",_orig:"A1 Copy"});const m=MASTER.concat([x]);return applyFilters(m,endpointCounts(m,NAMETAG.ipMap)).kept.length})()') === 6);
 chk('复用组面板列出 2 个组', run('FILTER_APPLIED.groups.length') === 2, 'got ' + run('FILTER_APPLIED.groups.length'));
 /* 关键不变式：去重后名字里的复用计数仍为全量值 */
 chk('去重后 A1 仍标 复用3', run('NODES[0].name') === 'A1【443 复用3】', run('NODES[0].name'));
@@ -391,6 +396,45 @@ chk('playstation/cybergame 用合法 +. 写法', fifItems.includes('+.playstatio
    已用 11 项样本（9 合法 / 2 非法）验证本判定。 */
 const fifOk=x=>/^(?:\+\.|\*\.)?[\w][\w.*-]*$/.test(x);
 chk('fake-ip-filter 每项均为内核可接受域名', fifItems.length>0&&fifItems.every(fifOk), fifItems.filter(x=>!fifOk(x)).join(',')||fifItems.join(' '));
+
+/* —— 回归：GEOSITE 分类名必须存在于 mihomo 默认的 geosite.dat —— */
+/* 历史 bug：写了 'GEOSITE,proxy'（Loyalsoldier 旧规则集的命名），而 mihomo 默认
+   下载的 MetaCubeX meta-rules-dat 里没有 'proxy'，导致 rules[7] 报
+   "list proxy not found in geosite.dat" 整份配置加载失败。正确名为 'gfw'。
+   已用 mihomo v1.19.30 + meta-rules-dat/geosite.dat 逐条 -t 实测。 */
+const gsite=(cfgAll.match(/^\s*-\s*GEOSITE,([^,]+),/gm)||[]).map(s=>s.replace(/^\s*-\s*GEOSITE,/,'').replace(/,.*$/,''));
+chk('Clash 规则含 GEOSITE 分流', gsite.length>=8, String(gsite.length));
+chk('GEOSITE 不含已废弃的 proxy 分类', !gsite.includes('proxy'), gsite.filter(x=>x==='proxy').join(','));
+chk('GEOSITE 使用 gfw 替代 proxy', gsite.includes('gfw'), gsite.join(' '));
+/* 这些名字逐一在 MetaCubeX geosite.dat 中实测存在 */
+const gsiteKnown=new Set(['youtube','netflix','twitter','openai','anthropic','google','github','gfw','category-ads-all','private','geolocation-cn']);
+chk('GEOSITE 每项均为 geosite.dat 已知分类', gsite.every(x=>gsiteKnown.has(x)), gsite.filter(x=>!gsiteKnown.has(x)).join(','));
+chk('geox-url 同时钉住 geoip 与 geosite 源', /geoip:/.test(cfgAll)&&/geosite:/.test(cfgAll), (cfgAll.match(/geox-url:[\s\S]*?\n\S/)||[''])[0].trim());
+
+/* —— 回归：默认分组必须扁平，不得按国家拆嵌套子组 —— */
+/* 历史 bug：多地区时主组 members=regions（国家名），另生成每组一个 url-test。
+   部分 Android 客户端把国家组渲染成无法展开的标签，用户选不到节点。现固定为
+   单一 '🚀 节点选择' select 组，成员直接就是节点名。 */
+const cfgAuto=run('buildClash(NODES,{groups:"auto",test:true,rule:true})');
+const yAuto=run(`parseYAML(${JSON.stringify(cfgAuto)})`);
+const gAuto=yAuto['proxy-groups']||[];
+const mainG=gAuto.find(x=>x.name==='🚀 节点选择');
+const nodeNames=g('NODES').map(n=>n.name);
+const regionish=['美国','德国','HK','🇺🇸','🇩🇪'];
+chk('默认(auto)分组：主组为 select', mainG&&mainG.type==='select', mainG&&mainG.type);
+chk('默认分组：主组成员直接含节点名', !!mainG&&nodeNames.slice(0,4).every(n=>mainG.proxies.includes(n)), mainG?mainG.proxies.length:'-');
+chk('默认分组：不生成国家 url-test 嵌套子组', !gAuto.some(x=>x!==mainG&&x.type==='url-test'&&nodeNames.every(n=>!x.proxies.includes(n))&&regionish.some(r=>String(x.name).includes(r))), gAuto.map(x=>x.name+'/'+x.type).join(' '));
+chk('默认分组：组总数=2（主组+自动选择）', gAuto.length===2, gAuto.map(x=>x.name).join(','));
+/* test:true 时 groups 会被下面的测速块整体覆盖，故必须另测 test:false，
+   才能真正锁住 else 分支的初始分组构造（旧逻辑此处为 members=regions 嵌套）。 */
+const cfgNoTest=run('buildClash(NODES,{groups:"auto",test:false,rule:true})');
+const gNoTest=(run(`parseYAML(${JSON.stringify(cfgNoTest)})`)['proxy-groups'])||[];
+const main2=gNoTest.find(x=>x.name==='🚀 节点选择');
+const nmSet=new Set(nodeNames);
+chk('无测速时仅一个分组', gNoTest.length===1, gNoTest.map(x=>x.name).join(','));
+chk('无测速时主组为 select', !!main2&&main2.type==='select', main2&&main2.type);
+const realInMain=main2?main2.proxies.filter(p=>nmSet.has(p)):[];
+chk('无测速时主组收纳全部节点（扁平非嵌套）', !!main2&&realInMain.length===nodeNames.length, realInMain.length+'/'+nodeNames.length);
 
 show('汇总', `PASS ${pass}  FAIL ${fail}`);
 process.exit(fail?1:0);

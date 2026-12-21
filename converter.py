@@ -295,8 +295,8 @@ class SubscriptionParser:
                 path=params.get('path', '/'),
                 host=params.get('host', params.get('sni', '')),
                 sni=params.get('sni', ''),
-                fingerprint=params.get('fp', 'chrome'),
-                alpn=params.get('alpn', 'h2,http/1.1').split(',') if params.get('alpn') else None,
+                fingerprint=params.get('fp', ''),
+                alpn=params.get('alpn', '').split(',') if params.get('alpn') else None,
                 allow_insecure=params.get('allowInsecure', '0') == '1',
                 reality_opts={
                     'public_key': params.get('pbk', ''),
@@ -627,7 +627,7 @@ class ClashConverter:
                     'ws-headers': {'Host': node.host} if node.host and node.network == 'ws' else None,
                     'servername': node.sni or node.host,
                     'skip-cert-verify': node.skip_cert_verify or node.allow_insecure,
-                    'fingerprint': node.fingerprint,
+                    'client-fingerprint': node.fingerprint,
                     'alpn': node.alpn,
                 }
             elif node.protocol == Protocol.VLESS:
@@ -643,7 +643,7 @@ class ClashConverter:
                     'udp': True,
                     'skip-cert-verify': node.allow_insecure,
                     'servername': node.sni,
-                    'fingerprint': node.fingerprint,
+                    'client-fingerprint': node.fingerprint,
                     'alpn': node.alpn,
                     'reality-opts': ({'public-key': node.reality_opts.get('public_key'),
                                     'short-id': node.reality_opts.get('short_id')}
@@ -662,7 +662,7 @@ class ClashConverter:
                     'sni': node.sni,
                     'alpn': node.alpn,
                     'skip-cert-verify': node.allow_insecure,
-                    'fingerprint': node.fingerprint,
+                    'client-fingerprint': node.fingerprint,
                     'ws-opts': {'path': node.path, 'headers': node.headers} if node.network == 'ws' else None,
                     'grpc-opts': {'grpc-service-name': node.grpc_service_name} if node.network == 'grpc' else None,
                 }
@@ -1207,6 +1207,14 @@ class SubConv:
         try:
             proxy_type = proxy.get('type', '')
             name = proxy.get('name', 'Unknown')
+            reality_raw = proxy.get('reality-opts') or proxy.get('reality') or {}
+            reality_opts = None
+            if isinstance(reality_raw, dict):
+                public_key = reality_raw.get('public-key', reality_raw.get('public_key', ''))
+                short_id = reality_raw.get('short-id', reality_raw.get('short_id', ''))
+                if public_key or short_id:
+                    reality_opts = {'public_key': public_key, 'short_id': str(short_id or '')}
+            fingerprint = proxy.get('client-fingerprint', proxy.get('fingerprint', 'chrome'))
 
             if proxy_type == 'vmess':
                 return Node(
@@ -1222,7 +1230,7 @@ class SubConv:
                     host=proxy.get('ws-headers', {}).get('Host', ''),
                     sni=proxy.get('servername', ''),
                     skip_cert_verify=proxy.get('skip-cert-verify', False),
-                    fingerprint=proxy.get('fingerprint', 'chrome'),
+                    fingerprint=fingerprint,
                     alpn=proxy.get('alpn'),
                 )
             elif proxy_type == 'vless':
@@ -1237,9 +1245,9 @@ class SubConv:
                     network=proxy.get('network', 'tcp'),
                     sni=proxy.get('servername', ''),
                     allow_insecure=proxy.get('skip-cert-verify', False),
-                    fingerprint=proxy.get('fingerprint', 'chrome'),
+                    fingerprint=fingerprint,
                     alpn=proxy.get('alpn'),
-                    reality_opts=proxy.get('reality-opts'),
+                    reality_opts=reality_opts,
                 )
             elif proxy_type == 'trojan':
                 return Node(
@@ -1251,7 +1259,7 @@ class SubConv:
                     network=proxy.get('network', 'tcp'),
                     sni=proxy.get('sni', ''),
                     allow_insecure=proxy.get('skip-cert-verify', False),
-                    fingerprint=proxy.get('fingerprint', 'chrome'),
+                    fingerprint=fingerprint,
                     alpn=proxy.get('alpn'),
                 )
             elif proxy_type == 'ss':

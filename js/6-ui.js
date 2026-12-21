@@ -1,6 +1,6 @@
+// Private deployment relay origin; keep this as the single source of truth.
 // Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
 const SELF_HOSTED_RELAY = '';
-
 function dl(blob,name){
   const a=document.createElement('a'); const u=URL.createObjectURL(blob);
   a.href=u; a.download=name; document.body.appendChild(a); a.click();
@@ -102,13 +102,47 @@ async function createRelay(btn){
   catch(e){$('msg').className='msg err';$('msg').textContent='创建订阅链接失败：'+e.message;}
   finally{btn.disabled=false;btn.textContent=old;}
 }
+async function createFilteredRelay(btn){
+  const feedback=$('filtered-relay-feedback');
+  const announce=(kind,text)=>{if(feedback){feedback.hidden=false;feedback.className='relay-feedback '+kind;feedback.textContent=text;}};
+  const url=$('i-url').value.trim();
+  if(!url){announce('notice','还不能创建：请先在第①步填写订阅 URL。');return;}
+  if(!SELF_HOSTED_RELAY){announce('notice','此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。');return;}
+  if(!Array.isArray(MASTER)||!MASTER.length){announce('notice','还不能创建：请先解析订阅，等节点列表出现后再设置筛选。');return;}
+  const hidden=[];
+  for(const n of MASTER){
+    if(!FILTER.hidden[nodeKey(n)])continue;
+    hidden.push({protocol:String(n.protocol||''),server:String(n.server||''),port:String(n.port||''),name:String(n._orig||n.name||'')});
+  }
+  const filters={kw:String(FILTER.kw||''),drop_dup:!!FILTER.dropDup,hidden};
+  const filterJson=JSON.stringify(filters);
+  if(filterJson.length>6000){announce('notice','筛选规则太多：请减少手动删除项，优先改用关键词或复用去重。');return;}
+  if(!filters.kw.trim()&&!filters.drop_dup&&!hidden.length){announce('notice','还没有设置删减条件：请先填写关键词/协议/端口规则、开启复用去重，或手动删除至少一个节点。');return;}
+  if(hidden.length>300){announce('notice','手动删除项超过 300 个：请改用关键词或复用去重规则。');return;}
+  const q=new URLSearchParams({url,ua:$('i-ua').value||'clash-verge/v1.3.6',tag:(NAMETAG&&NAMETAG.mode)||'off',filters:filterJson});
+  if(q.toString().length>7000){announce('notice','创建请求太长：请减少手动删除项或缩短筛选词。');return;}
+  const old=btn.textContent;btn.disabled=true;btn.textContent='创建中…';
+  announce('pending','正在联系中转服务器创建链接，请稍候…');
+  try{
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+    let r;try{r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q.toString(),{signal:ctrl.signal,cache:'no-store'});}finally{clearTimeout(timer);}
+    if(!r.ok){let msg='HTTP '+r.status;try{const d=await r.json();if(d.error)msg=d.error;}catch(_e){}throw Error(msg);}
+    const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');
+    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';
+    announce('success','✅ 创建成功！已保存当前筛选规则。下面的链接每次被客户端刷新时都会重新抓取并筛选最新订阅。');
+    $('relay-result').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }catch(e){
+    const reason=e.name==='AbortError'?'请求超时（30 秒）；请检查网络后重试。':e.message;
+    announce('error','❌ 创建失败：'+reason+'（没有生成可用链接）');
+  }finally{btn.disabled=false;btn.textContent=old;}
+}
 function copyRelay(){const v=$('relay-url').value;if(v)copyText(v);}
 async function createConvertedRelay(btn){
   const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
   const selected=[...document.querySelectorAll('#fmts .choice.on')].map(x=>x.dataset.f).filter(x=>['clash','singbox','v2ray'].includes(x));
   if(!url){$('gmsg').className='msg warn';$('gmsg').textContent='请先在 URL 输入页填写订阅地址';return;}
-  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   if(!SELF_HOSTED_RELAY){$('gmsg').className='msg warn';$('gmsg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
+  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   const options={}; document.querySelectorAll('#opts .choice.on').forEach(x=>options[x.dataset.o]=true);
   const target=selected[0]==='v2ray'?'uri':selected[0]; const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
   try{

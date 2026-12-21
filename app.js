@@ -2287,7 +2287,6 @@ var qrcode = function() {
 
 }();
 
-
 // == /QR library ==
 "use strict";
 /* ================= 通用工具 ================= */
@@ -2494,7 +2493,6 @@ function clean(o){
   return o;
 }
 
-
 /* ================= URI → Node ================= */
 function fragName(f){
   if(!f) return '';
@@ -2669,7 +2667,6 @@ function parseURI(uri){
   return null;
 }
 
-
 /* ================= Surge CONF → Node ================= */
 function surgeSections(text){
   const res={}; let cur=null;
@@ -2785,7 +2782,6 @@ function surgeLine(l){
   }catch(e){ console.warn('surge line fail:',l,e); }
   return null;
 }
-
 
 /* ============ 节点名标注：出口地址 / 复用检测 ============ */
 /* 目的：一眼看出哪些节点其实连的是同一台机器（同 server:port）。
@@ -2990,7 +2986,6 @@ async function resolveNodeIPs(btn){
   finally{ if(btn){btn.disabled=false;btn.textContent=old;} }
 }
 
-
 /* ============ 节点删减：手动隐藏 / 规则删除 / 复用去重 ============ */
 /* 设计约定（改动前请先读）：
    - MASTER 是「解析完成、尚未标注」的母本列表；删减和标注都从它派生，
@@ -3062,6 +3057,13 @@ function ruleHits(n, r){
   return exempt ? null : hits;
 }
 
+function filterDedupKey(n){
+  /* Same endpoint is not necessarily the same proxy: Reality SNI/key, WS host/path,
+     flow, fingerprint and credentials must all match before one entry is dropped. */
+  const fields=['protocol','server','port','uuid','password','method','sni','network','path','host','security','flow','alpn','fingerprint','insecure','skipCertVerify','servername','obfs','obfsPassword','obfsType','congestionControl','udpRelayMode','privateKey','peerPublicKey','preSharedKey','localAddress','mtu','reserved','tls','reality','grpcServiceName','headers'];
+  return JSON.stringify(fields.map(k=>n&&n[k]!==undefined?n[k]:null));
+}
+
 /* ---------- 主流程：母本 → 筛选 → 标注 → NODES ---------- */
 function applyFilters(master, counts){
   const hidden=FILTER.hidden, kw=parseKwRules(FILTER.kw), ipMap=NAMETAG.ipMap;
@@ -3071,14 +3073,14 @@ function applyFilters(master, counts){
   if(FILTER.dropDup){
     for(const n of master){
       if(hidden[nodeKey(n)]) continue;
-      const k=aggKey(n, ipMap);
-      if(counts[k]>1 && !rep[k]) rep[k]=nodeKey(n);
+      const dk=filterDedupKey(n);
+      if(!rep[dk]) rep[dk]=nodeKey(n);
     }
   }
   for(const n of master){
     const k=nodeKey(n), ak=aggKey(n, ipMap);
     if(hidden[k]){ removed.push({node:n, kind:'手动', why:'手动'}); continue; }
-    if(FILTER.dropDup && counts[ak]>1 && rep[ak]!==k){ removed.push({node:n, kind:'复用去重', why:'复用去重'}); continue; }
+    if(FILTER.dropDup && rep[filterDedupKey(n)]!==k){ removed.push({node:n, kind:'复用去重', why:'完全相同配置去重'}); continue; }
     if(kw.active){ const hs=ruleHits(n, kw);
       if(hs){ removed.push({node:n, kind:'关键词', why:hs.join('+')}); continue; } }
     kept.push(n);
@@ -3251,7 +3253,6 @@ function exportFilteredSubscription(){
   const g=$('gmsg'); if(g){g.className='msg ok';g.textContent='已导出删减后的订阅（'+lines.length+' 个节点，Base64 URI）';}
   $('result-card').scrollIntoView({behavior:'smooth',block:'start'});
 }
-
 
 /* ================= Clash dict → Node ================= */
 function clashNode(p){
@@ -3440,7 +3441,6 @@ function dedupeNames(list){
     else seen[base]=0;
   });
 }
-
 
 /* ================= Node → URI ================= */
 function node2uri(n){
@@ -3671,7 +3671,6 @@ function node2sing(n){
   }
   return clean(o);
 }
-
 
 /* ================= 地区识别 ================= */
 const CN2CC={'香港':'HK','澳门':'MO','台湾':'TW','美国':'US','日本':'JP','韩国':'KR','新加坡':'SG',
@@ -4058,10 +4057,9 @@ function buildV2Ray(list,opt){
   return list.map(node2uri).filter(Boolean).join('\n');
 }
 
-
+// Private deployment relay origin; keep this as the single source of truth.
 // Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
 const SELF_HOSTED_RELAY = '';
-
 function dl(blob,name){
   const a=document.createElement('a'); const u=URL.createObjectURL(blob);
   a.href=u; a.download=name; document.body.appendChild(a); a.click();
@@ -4163,13 +4161,47 @@ async function createRelay(btn){
   catch(e){$('msg').className='msg err';$('msg').textContent='创建订阅链接失败：'+e.message;}
   finally{btn.disabled=false;btn.textContent=old;}
 }
+async function createFilteredRelay(btn){
+  const feedback=$('filtered-relay-feedback');
+  const announce=(kind,text)=>{if(feedback){feedback.hidden=false;feedback.className='relay-feedback '+kind;feedback.textContent=text;}};
+  const url=$('i-url').value.trim();
+  if(!url){announce('notice','还不能创建：请先在第①步填写订阅 URL。');return;}
+  if(!SELF_HOSTED_RELAY){announce('notice','此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。');return;}
+  if(!Array.isArray(MASTER)||!MASTER.length){announce('notice','还不能创建：请先解析订阅，等节点列表出现后再设置筛选。');return;}
+  const hidden=[];
+  for(const n of MASTER){
+    if(!FILTER.hidden[nodeKey(n)])continue;
+    hidden.push({protocol:String(n.protocol||''),server:String(n.server||''),port:String(n.port||''),name:String(n._orig||n.name||'')});
+  }
+  const filters={kw:String(FILTER.kw||''),drop_dup:!!FILTER.dropDup,hidden};
+  const filterJson=JSON.stringify(filters);
+  if(filterJson.length>6000){announce('notice','筛选规则太多：请减少手动删除项，优先改用关键词或复用去重。');return;}
+  if(!filters.kw.trim()&&!filters.drop_dup&&!hidden.length){announce('notice','还没有设置删减条件：请先填写关键词/协议/端口规则、开启复用去重，或手动删除至少一个节点。');return;}
+  if(hidden.length>300){announce('notice','手动删除项超过 300 个：请改用关键词或复用去重规则。');return;}
+  const q=new URLSearchParams({url,ua:$('i-ua').value||'clash-verge/v1.3.6',tag:(NAMETAG&&NAMETAG.mode)||'off',filters:filterJson});
+  if(q.toString().length>7000){announce('notice','创建请求太长：请减少手动删除项或缩短筛选词。');return;}
+  const old=btn.textContent;btn.disabled=true;btn.textContent='创建中…';
+  announce('pending','正在联系中转服务器创建链接，请稍候…');
+  try{
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+    let r;try{r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q.toString(),{signal:ctrl.signal,cache:'no-store'});}finally{clearTimeout(timer);}
+    if(!r.ok){let msg='HTTP '+r.status;try{const d=await r.json();if(d.error)msg=d.error;}catch(_e){}throw Error(msg);}
+    const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');
+    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';
+    announce('success','✅ 创建成功！已保存当前筛选规则。下面的链接每次被客户端刷新时都会重新抓取并筛选最新订阅。');
+    $('relay-result').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }catch(e){
+    const reason=e.name==='AbortError'?'请求超时（30 秒）；请检查网络后重试。':e.message;
+    announce('error','❌ 创建失败：'+reason+'（没有生成可用链接）');
+  }finally{btn.disabled=false;btn.textContent=old;}
+}
 function copyRelay(){const v=$('relay-url').value;if(v)copyText(v);}
 async function createConvertedRelay(btn){
   const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
   const selected=[...document.querySelectorAll('#fmts .choice.on')].map(x=>x.dataset.f).filter(x=>['clash','singbox','v2ray'].includes(x));
   if(!url){$('gmsg').className='msg warn';$('gmsg').textContent='请先在 URL 输入页填写订阅地址';return;}
-  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   if(!SELF_HOSTED_RELAY){$('gmsg').className='msg warn';$('gmsg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
+  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   const options={}; document.querySelectorAll('#opts .choice.on').forEach(x=>options[x.dataset.o]=true);
   const target=selected[0]==='v2ray'?'uri':selected[0]; const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
   try{

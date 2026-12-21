@@ -243,8 +243,122 @@ def rebuild_payload(text, want):
 CONVERT_TARGETS = {'clash', 'singbox', 'uri'}
 CONVERT_OPTIONS = {'region', 'test', 'rule', 'lan'}
 
-def convert_payload(body, target, options=None, tag_mode='off'):
-    """Parse an upstream payload and emit a continuously updated target format."""
+
+def sanitize_filter_spec(spec):
+    """Validate compact relay filters before they enter persistent storage."""
+    if not isinstance(spec, dict):
+        raise ValueError('filters must be an object')
+    kw, hidden = spec.get('kw', ''), spec.get('hidden', [])
+    if not isinstance(kw, str) or len(kw) > 512:
+        raise ValueError('filter keyword rules exceed 512 characters')
+    if any(re.match(r'^!?re/', token, re.I) for token in re.split(r'[\s,，、;；]+', kw)):
+        raise ValueError('persistent relay filters do not support regular expressions')
+    if not isinstance(hidden, list) or len(hidden) > 300:
+        raise ValueError('at most 300 manually removed nodes can be attached')
+    clean = {'kw': kw, 'drop_dup': bool(spec.get('drop_dup')), 'hidden': []}
+    for row in hidden:
+        if not isinstance(row, dict):
+            raise ValueError('invalid manually removed node')
+        vals = {key: str(row.get(key, '') or '') for key in ('protocol', 'server', 'port', 'name')}
+        if any(len(val) > 256 for val in vals.values()) or not all(vals.values()):
+            raise ValueError('invalid manually removed node')
+        clean['hidden'].append(vals)
+    return clean
+
+
+def node_connection_key(node):
+    """Stable identity for exact duplicate configs, excluding display-only names."""
+    values = {k: v for k, v in getattr(node, '__dict__', {}).items()
+              if k not in ('name', 'tags')}
+    proto = values.get('protocol')
+    if hasattr(proto, 'value'):
+        values['protocol'] = proto.value
+    encoded = json.dumps(values, sort_keys=True, separators=(',', ':'),
+                         ensure_ascii=False, default=str).encode('utf-8')
+    return hashlib.sha256(encoded).digest()
+
+
+def filter_nodes(nodes, spec):
+    """Apply a validated declarative filter to parsed nodes."""
+
+    if not isinstance(spec, dict):
+        return nodes
+    kw = str(spec.get('kw', '') or '')[:512]
+    drop_dup = bool(spec.get('drop_dup'))
+    hidden = set()
+    raw_hidden = spec.get('hidden', [])
+    if isinstance(raw_hidden, list):
+        for row in raw_hidden[:300]:
+            if not isinstance(row, dict):
+                continue
+            hidden.add((str(row.get('protocol', '')).lower(), str(row.get('server', '')).lower(),
+                        str(row.get('port', '')), str(row.get('name', ''))))
+
+    aliases = {'hy2': 'hysteria2', 'hysteria': 'hysteria2', 'ssr': 'ssr',
+               'shadowsocks': 'ss', 'v2ray': 'vmess'}
+    include_names, exclude_names, include_types, exclude_types = [], [], [], []
+    include_ports, exclude_ports = set(), set()
+    for token in re.split(r'[\s,，、;；]+', kw):
+        if not token:
+            continue
+        neg = token[:1] in ('!', '！')
+        item = token[1:] if neg else token
+        if not item:
+            continue
+        m = re.match(r'^(?:type|proto|协议)[:：](.*)$', item, re.I)
+        if m:
+            val = aliases.get(m.group(1).lower(), m.group(1).lower())
+            (exclude_types if neg else include_types).append(val)
+            continue
+        m = re.match(r'^(?:port|端口)[:：](\d+)$', item)
+        if m:
+            (exclude_ports if neg else include_ports).add(int(m.group(1)))
+            continue
+        if item.lower().startswith('re/'):
+            raise ValueError('持续中转筛选暂不支持正则规则；请移除 re/... 规则后重试')
+        if item.isdigit():
+            if not neg:
+                include_ports.add(int(item))
+        (exclude_names if neg else include_names).append(item.lower())
+
+    def proto_name(node):
+        val = getattr(getattr(node, 'protocol', None), 'value', None)
+        return aliases.get(str(val or getattr(node, 'protocol', '') or '').lower(),
+                           str(val or getattr(node, 'protocol', '') or '').lower())
+
+    def matched(node):
+        name = str(getattr(node, 'name', '') or '')
+        low = name.lower()
+        proto = proto_name(node)
+        try:
+            port = int(getattr(node, 'port', 0) or 0)
+        except (TypeError, ValueError):
+            port = 0
+        hits = (any(x in low for x in include_names) or proto in include_types or
+                port in include_ports)
+        if not hits:
+            return False
+        return not (any(x in low for x in exclude_names) or proto in exclude_types or
+                    port in exclude_ports)
+
+    kept, seen = [], set()
+    for node in nodes:
+        identity = (proto_name(node), str(getattr(node, 'server', '') or '').lower(),
+                    str(getattr(node, 'port', '') or ''), str(getattr(node, 'name', '') or ''))
+        if identity in hidden or matched(node):
+            continue
+        if drop_dup:
+            dup = node_connection_key(node)
+            if dup in seen:
+                continue
+            seen.add(dup)
+        kept.append(node)
+    return kept
+
+
+def convert_payload(body, target, options=None, tag_mode='off', filters=None):
+    """Parse, filter, optionally tag and emit one continuously updated target format."""
+
     if not CV_OK or target not in CONVERT_TARGETS:
         return None
     try:
@@ -252,8 +366,18 @@ def convert_payload(body, target, options=None, tag_mode='off'):
         sub = CV.SubConv()
         if not sub.load_from_content(text, quiet=True) or not sub.nodes:
             return None
+        original_nodes = list(sub.nodes)
+        baseline_counts = {}
         if tag_mode and tag_mode != 'off':
-            apply_node_tags(sub.nodes, tag_mode)
+            for node in original_nodes:
+                key = tag_count_key(node, tag_mode)
+                baseline_counts[key] = baseline_counts.get(key, 0) + 1
+        if filters:
+            sub.nodes = filter_nodes(sub.nodes, filters)
+            if not sub.nodes:
+                return None
+        if tag_mode and tag_mode != 'off':
+            apply_node_tags(sub.nodes, tag_mode, baseline_counts)
         opts = options if isinstance(options, dict) else {}
         if target == 'uri':
             raw = CV.V2RayConverter.convert(sub.nodes).encode('utf-8')
@@ -327,14 +451,15 @@ def tag_count_key(node, mode):
     endpoint = tag_endpoint(node, 'ip' if mode == 'ip' else 'host')
     return proto + '|' + endpoint
 
-def apply_node_tags(nodes, mode):
+def apply_node_tags(nodes, mode, baseline_counts=None):
     mode = mode if mode in TAG_MODES else 'off'
     if mode == 'off' or not nodes:
         return nodes
-    counts = {}
-    for node in nodes:
-        key = tag_count_key(node, mode)
-        counts[key] = counts.get(key, 0) + 1
+    counts = baseline_counts if isinstance(baseline_counts, dict) else {}
+    if not counts:
+        for node in nodes:
+            key = tag_count_key(node, mode)
+            counts[key] = counts.get(key, 0) + 1
     for node in nodes:
         base = clean_tag_name(getattr(node, 'name', ''))
         endpoint = tag_endpoint(node, mode)
@@ -920,7 +1045,7 @@ class App(BaseHTTPRequestHandler):
             except OSError:
                 raise
 
-    def serve_payload(self, raw, ua, relay=False, tag_mode='off', target=None, options=None):
+    def serve_payload(self, raw, ua, relay=False, tag_mode='off', target=None, options=None, filters=None):
         try:
             result = resolve(raw, ua, force=False)
         except Exception as exc:
@@ -936,10 +1061,11 @@ class App(BaseHTTPRequestHandler):
         body = result['body']
         ctype = result['ctype']
         tagged_nodes = None
-        if target in CONVERT_TARGETS:
-            converted = convert_payload(body, target, options, tag_mode)
+        effective_target = target or (expected_format(ua) if filters else None)
+        if effective_target in CONVERT_TARGETS:
+            converted = convert_payload(body, effective_target, options, tag_mode, filters)
             if not converted:
-                self.error_json(502, '无法将上游订阅转换为目标格式')
+                self.error_json(502, '无法转换订阅；可能是筛选后没有剩余节点')
                 return
             body, ctype, tagged_nodes = converted
         elif tag_mode and tag_mode != 'off':
@@ -965,9 +1091,9 @@ class App(BaseHTTPRequestHandler):
         if result.get('title'):
             self.send_header('Profile-Title', result['title'])
         self.send_header('X-Subconv-Source', result['source'])
-        self.send_header('X-Subconv-Format', str(target or result.get('format')))
+        self.send_header('X-Subconv-Format', str(effective_target or result.get('format')))
         self.send_header('X-Subconv-Nodes', str(tagged_nodes or result.get('nodes')))
-        if target in CONVERT_TARGETS:
+        if effective_target in CONVERT_TARGETS:
             self.send_header('X-Subconv-Converted', 'true')
         if tag_mode and tag_mode != 'off':
             self.send_header('X-Subconv-NameTag', tag_mode)
@@ -1056,8 +1182,9 @@ class App(BaseHTTPRequestHandler):
                 tag_mode = rec.get('tag', 'off')
             target = rec.get('target')
             options = rec.get('options', {})
+            filters = rec.get('filters')
             self.serve_payload(rec['url'], ua, relay=True, tag_mode=tag_mode,
-                               target=target, options=options)
+                               target=target, options=options, filters=filters)
             return
 
         if p.path.startswith('/substat/'):
@@ -1114,6 +1241,17 @@ class App(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 self.error_json(400, 'invalid conversion options')
                 return
+        filters = None
+        raw_filters = q.get('filters', [''])[0]
+        if raw_filters:
+            if len(raw_filters) > 16384:
+                self.error_json(413, 'filter data is too large')
+                return
+            try:
+                filters = sanitize_filter_spec(json.loads(raw_filters))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                self.error_json(400, str(exc)[:200] or 'invalid filters')
+                return
         if not self.valid_url(raw):
             self.error_json(403, 'invalid or non-allowlisted subscription URL')
             return
@@ -1130,6 +1268,9 @@ class App(BaseHTTPRequestHandler):
         if target:
             record['target'] = target
             record['options'] = options
+        if filters:
+            record['filters'] = filters
+            record['target'] = target or expected_format(ua)
         store[rid] = record
         self.save_store(store)
         self.send_response(201)

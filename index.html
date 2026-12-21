@@ -117,6 +117,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 .f-tip{font-size:11.5px;color:#8493a8;margin-top:7px;line-height:1.55}
 .f-tip code{background:rgba(0,217,255,.09);padding:1px 5px;border-radius:4px;font-size:10.5px}
 .relay-box{border-radius:7px;background:rgba(8,47,73,.24);border-color:rgba(0,217,255,.3)}
+.relay-feedback{margin-top:10px;padding:11px 13px;border:1px solid rgba(0,217,255,.3);border-radius:8px;background:rgba(0,217,255,.07);color:#bfeefa;font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.relay-feedback[hidden]{display:none}
+.relay-feedback.pending{border-color:rgba(0,217,255,.4);background:rgba(0,217,255,.08);color:#d7f8ff}
+.relay-feedback.pending:before{content:'◌';display:inline-block;margin-right:7px;font-size:16px;vertical-align:-1px;animation:relay-spin 1s linear infinite}
+.relay-feedback.success{border-color:rgba(0,255,136,.4);background:rgba(0,255,136,.09);color:#b7f7d2}
+.relay-feedback.error{border-color:rgba(255,90,90,.5);background:rgba(255,70,70,.09);color:#ffd0d0}
+.relay-feedback.notice{border-color:rgba(255,190,60,.45);background:rgba(255,190,60,.09);color:#ffe2a3}
+@keyframes relay-spin{to{transform:rotate(360deg)}}
+#btn-filtered-relay:disabled{opacity:.78;cursor:wait;filter:saturate(.8)}
 .result-card{border-radius:7px}
 .result-actions .mini{min-height:36px}
 @media(max-width:480px){
@@ -325,7 +334,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <label>关键词 / 规则（空格或逗号分隔，命中即删除）</label>
       <input type="text" id="f-kw" placeholder="例：hk  0.1x  type:hysteria2  port:34567  re/^🇺🇸/  ！" oninput="filterInputChanged(this.value)" autocomplete="off">
       <div class="choice-grid" style="margin-top:7px">
-        <button type="button" class="choice" id="f-dup" data-fd="1" data-o="dropdup" aria-pressed="false"><i class="check"></i><span><b>删除复用节点</b><small>同协议+同地址端口只留第一个</small></span></button>
+        <button type="button" class="choice" id="f-dup" data-fd="1" data-o="dropdup" aria-pressed="false"><i class="check"></i><span><b>删除重复节点</b><small>连接参数完全相同才合并，SNI/指纹/路径不同会保留</small></span></button>
       </div>
       <div class="f-tip">支持 <code>关键词</code>（匹配节点名）、<code>type:hysteria2</code>、<code>port:34567</code>、<code>re/^🇭🇰/i</code>；加 <code>！</code> 前缀表示豁免不删。多个词之间是「或」，命中任一即删。</div>
       <div class="btn-row" style="margin-top:8px">
@@ -402,18 +411,20 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 
 <div class="relay-box">
         <b>🔗 新订阅链接</b><span>用当前 URL 和 UA 创建个人中转链接，可直接粘贴到客户端订阅。</span>
-        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的订阅链接</button>
+        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的全量订阅链接</button>
+        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成带当前筛选的持续订阅</button>
+        <div id="filtered-relay-feedback" class="relay-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+        <div class="hint">先在上方解析并设置节点删减，再生成筛选中转。客户端每次更新时，服务器都会对最新上游重新应用关键词/协议/端口规则、复用去重和手动删除；筛选规则会保存在此中转链接中。</div>
         <div id="relay-result" style="display:none"><input type="text" id="relay-url" readonly><div class="btn-row"><button type="button" class="btn btn-line" onclick="copyRelay()">📋 复制链接</button><button type="button" class="btn btn-line" onclick="window.open($('relay-url').value,'_blank')">↗️ 打开验证</button><button type="button" class="btn btn-line" onclick="showRelayQR()">▦ 二维码</button><button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">⬇️ 下载二维码</button></div><div class="qr-wrap" id="relay-qr" style="display:none"></div></div>
       </div>
 
     <div class="relay-notice">
-      <b>⚠️ 中转链接与本地操作互斥</b><br>
-      中转链接由服务器<b>从原始订阅源重新拉取</b>，浏览器本地做的以下修改<b>不会</b>传递到中转链接中：<br>
-      • <b>节点删减</b>（关键词过滤、手动 ✕ 删除、复用去重）— 中转链接始终返回全量节点<br>
-      • <b>IP 解析结果</b>（"解析域名为 IP"的缓存）— 服务器使用自己的 DNS<br>
-      • <b>标注模式在生成时固定</b> — 链接创建时会记录当时的标注模式（<code>不标注 / 地址:端口 / IP:端口 / 仅端口</code>），后续切换标注模式，已有链接<b>不会自动更新</b>。如需新模式请重新生成链接。<br><br>
-      <b>中转链接只记录</b>：原始订阅 URL、所选 UA、标注模式。本地删减和 IP 解析一概不传递。<br>
-      <b>建议</b>：先确认节点列表，再决定是用「生成配置」（带删减）还是「中转链接」（原始全量）。
+      <b>⚠️ 两种持续订阅链接</b><br>
+      • <b>全量订阅链接</b>：按原样从上游更新，只应用创建时固定的 UA 和节点名标注。<br>
+      • <b>带当前筛选的持续订阅</b>：创建时保存关键词/协议/端口规则、复用去重和手动删除项；之后每次客户端刷新，都会对最新上游重新应用这些规则。新增节点会按规则自动处理，节点改名或入口变更后，原来的手动删除项可能不再匹配。<br>
+      • 持续中转筛选暂不支持正则规则（<code>re/...</code>），以避免服务端高耗时匹配；请使用关键词、协议、端口、豁免规则或复用去重。<br>
+      • 规则在创建时复制到服务器，之后修改网页筛选不会改变已生成链接；要更新规则请重新创建。IP 解析结果不会传递，服务器自行解析。<br><br>
+      <b>提示</b>：中转 URL 本身相当于访问凭据，请勿公开分享。若筛选后没有剩余节点，客户端会收到转换失败而不是空订阅。
     </div>
   </div>
 
@@ -2719,7 +2730,6 @@ var qrcode = function() {
 
 }();
 
-
 // == /QR library ==
 "use strict";
 /* ================= 通用工具 ================= */
@@ -2926,7 +2936,6 @@ function clean(o){
   return o;
 }
 
-
 /* ================= URI → Node ================= */
 function fragName(f){
   if(!f) return '';
@@ -3101,7 +3110,6 @@ function parseURI(uri){
   return null;
 }
 
-
 /* ================= Surge CONF → Node ================= */
 function surgeSections(text){
   const res={}; let cur=null;
@@ -3217,7 +3225,6 @@ function surgeLine(l){
   }catch(e){ console.warn('surge line fail:',l,e); }
   return null;
 }
-
 
 /* ============ 节点名标注：出口地址 / 复用检测 ============ */
 /* 目的：一眼看出哪些节点其实连的是同一台机器（同 server:port）。
@@ -3422,7 +3429,6 @@ async function resolveNodeIPs(btn){
   finally{ if(btn){btn.disabled=false;btn.textContent=old;} }
 }
 
-
 /* ============ 节点删减：手动隐藏 / 规则删除 / 复用去重 ============ */
 /* 设计约定（改动前请先读）：
    - MASTER 是「解析完成、尚未标注」的母本列表；删减和标注都从它派生，
@@ -3494,6 +3500,13 @@ function ruleHits(n, r){
   return exempt ? null : hits;
 }
 
+function filterDedupKey(n){
+  /* Same endpoint is not necessarily the same proxy: Reality SNI/key, WS host/path,
+     flow, fingerprint and credentials must all match before one entry is dropped. */
+  const fields=['protocol','server','port','uuid','password','method','sni','network','path','host','security','flow','alpn','fingerprint','insecure','skipCertVerify','servername','obfs','obfsPassword','obfsType','congestionControl','udpRelayMode','privateKey','peerPublicKey','preSharedKey','localAddress','mtu','reserved','tls','reality','grpcServiceName','headers'];
+  return JSON.stringify(fields.map(k=>n&&n[k]!==undefined?n[k]:null));
+}
+
 /* ---------- 主流程：母本 → 筛选 → 标注 → NODES ---------- */
 function applyFilters(master, counts){
   const hidden=FILTER.hidden, kw=parseKwRules(FILTER.kw), ipMap=NAMETAG.ipMap;
@@ -3503,14 +3516,14 @@ function applyFilters(master, counts){
   if(FILTER.dropDup){
     for(const n of master){
       if(hidden[nodeKey(n)]) continue;
-      const k=aggKey(n, ipMap);
-      if(counts[k]>1 && !rep[k]) rep[k]=nodeKey(n);
+      const dk=filterDedupKey(n);
+      if(!rep[dk]) rep[dk]=nodeKey(n);
     }
   }
   for(const n of master){
     const k=nodeKey(n), ak=aggKey(n, ipMap);
     if(hidden[k]){ removed.push({node:n, kind:'手动', why:'手动'}); continue; }
-    if(FILTER.dropDup && counts[ak]>1 && rep[ak]!==k){ removed.push({node:n, kind:'复用去重', why:'复用去重'}); continue; }
+    if(FILTER.dropDup && rep[filterDedupKey(n)]!==k){ removed.push({node:n, kind:'复用去重', why:'完全相同配置去重'}); continue; }
     if(kw.active){ const hs=ruleHits(n, kw);
       if(hs){ removed.push({node:n, kind:'关键词', why:hs.join('+')}); continue; } }
     kept.push(n);
@@ -3683,7 +3696,6 @@ function exportFilteredSubscription(){
   const g=$('gmsg'); if(g){g.className='msg ok';g.textContent='已导出删减后的订阅（'+lines.length+' 个节点，Base64 URI）';}
   $('result-card').scrollIntoView({behavior:'smooth',block:'start'});
 }
-
 
 /* ================= Clash dict → Node ================= */
 function clashNode(p){
@@ -3872,7 +3884,6 @@ function dedupeNames(list){
     else seen[base]=0;
   });
 }
-
 
 /* ================= Node → URI ================= */
 function node2uri(n){
@@ -4103,7 +4114,6 @@ function node2sing(n){
   }
   return clean(o);
 }
-
 
 /* ================= 地区识别 ================= */
 const CN2CC={'香港':'HK','澳门':'MO','台湾':'TW','美国':'US','日本':'JP','韩国':'KR','新加坡':'SG',
@@ -4490,10 +4500,9 @@ function buildV2Ray(list,opt){
   return list.map(node2uri).filter(Boolean).join('\n');
 }
 
-
+// Private deployment relay origin; keep this as the single source of truth.
 // Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
 const SELF_HOSTED_RELAY = '';
-
 function dl(blob,name){
   const a=document.createElement('a'); const u=URL.createObjectURL(blob);
   a.href=u; a.download=name; document.body.appendChild(a); a.click();
@@ -4595,13 +4604,47 @@ async function createRelay(btn){
   catch(e){$('msg').className='msg err';$('msg').textContent='创建订阅链接失败：'+e.message;}
   finally{btn.disabled=false;btn.textContent=old;}
 }
+async function createFilteredRelay(btn){
+  const feedback=$('filtered-relay-feedback');
+  const announce=(kind,text)=>{if(feedback){feedback.hidden=false;feedback.className='relay-feedback '+kind;feedback.textContent=text;}};
+  const url=$('i-url').value.trim();
+  if(!url){announce('notice','还不能创建：请先在第①步填写订阅 URL。');return;}
+  if(!SELF_HOSTED_RELAY){announce('notice','此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。');return;}
+  if(!Array.isArray(MASTER)||!MASTER.length){announce('notice','还不能创建：请先解析订阅，等节点列表出现后再设置筛选。');return;}
+  const hidden=[];
+  for(const n of MASTER){
+    if(!FILTER.hidden[nodeKey(n)])continue;
+    hidden.push({protocol:String(n.protocol||''),server:String(n.server||''),port:String(n.port||''),name:String(n._orig||n.name||'')});
+  }
+  const filters={kw:String(FILTER.kw||''),drop_dup:!!FILTER.dropDup,hidden};
+  const filterJson=JSON.stringify(filters);
+  if(filterJson.length>6000){announce('notice','筛选规则太多：请减少手动删除项，优先改用关键词或复用去重。');return;}
+  if(!filters.kw.trim()&&!filters.drop_dup&&!hidden.length){announce('notice','还没有设置删减条件：请先填写关键词/协议/端口规则、开启复用去重，或手动删除至少一个节点。');return;}
+  if(hidden.length>300){announce('notice','手动删除项超过 300 个：请改用关键词或复用去重规则。');return;}
+  const q=new URLSearchParams({url,ua:$('i-ua').value||'clash-verge/v1.3.6',tag:(NAMETAG&&NAMETAG.mode)||'off',filters:filterJson});
+  if(q.toString().length>7000){announce('notice','创建请求太长：请减少手动删除项或缩短筛选词。');return;}
+  const old=btn.textContent;btn.disabled=true;btn.textContent='创建中…';
+  announce('pending','正在联系中转服务器创建链接，请稍候…');
+  try{
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+    let r;try{r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q.toString(),{signal:ctrl.signal,cache:'no-store'});}finally{clearTimeout(timer);}
+    if(!r.ok){let msg='HTTP '+r.status;try{const d=await r.json();if(d.error)msg=d.error;}catch(_e){}throw Error(msg);}
+    const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');
+    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';
+    announce('success','✅ 创建成功！已保存当前筛选规则。下面的链接每次被客户端刷新时都会重新抓取并筛选最新订阅。');
+    $('relay-result').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }catch(e){
+    const reason=e.name==='AbortError'?'请求超时（30 秒）；请检查网络后重试。':e.message;
+    announce('error','❌ 创建失败：'+reason+'（没有生成可用链接）');
+  }finally{btn.disabled=false;btn.textContent=old;}
+}
 function copyRelay(){const v=$('relay-url').value;if(v)copyText(v);}
 async function createConvertedRelay(btn){
   const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
   const selected=[...document.querySelectorAll('#fmts .choice.on')].map(x=>x.dataset.f).filter(x=>['clash','singbox','v2ray'].includes(x));
   if(!url){$('gmsg').className='msg warn';$('gmsg').textContent='请先在 URL 输入页填写订阅地址';return;}
-  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   if(!SELF_HOSTED_RELAY){$('gmsg').className='msg warn';$('gmsg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
+  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
   const options={}; document.querySelectorAll('#opts .choice.on').forEach(x=>options[x.dataset.o]=true);
   const target=selected[0]==='v2ray'?'uri':selected[0]; const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
   try{
@@ -4732,7 +4775,6 @@ function downloadRelayQR(){
   if(!url){$('msg').className='msg warn';$('msg').textContent='请先生成订阅链接';return;}
   downloadQR('subconv-subscription',url);
 }
-
 </script>
 <script>
 /* Preview-only experience layer; conversion behavior remains unchanged. */

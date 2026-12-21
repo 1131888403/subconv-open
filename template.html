@@ -117,6 +117,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 .f-tip{font-size:11.5px;color:#8493a8;margin-top:7px;line-height:1.55}
 .f-tip code{background:rgba(0,217,255,.09);padding:1px 5px;border-radius:4px;font-size:10.5px}
 .relay-box{border-radius:7px;background:rgba(8,47,73,.24);border-color:rgba(0,217,255,.3)}
+.relay-feedback{margin-top:10px;padding:11px 13px;border:1px solid rgba(0,217,255,.3);border-radius:8px;background:rgba(0,217,255,.07);color:#bfeefa;font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.relay-feedback[hidden]{display:none}
+.relay-feedback.pending{border-color:rgba(0,217,255,.4);background:rgba(0,217,255,.08);color:#d7f8ff}
+.relay-feedback.pending:before{content:'◌';display:inline-block;margin-right:7px;font-size:16px;vertical-align:-1px;animation:relay-spin 1s linear infinite}
+.relay-feedback.success{border-color:rgba(0,255,136,.4);background:rgba(0,255,136,.09);color:#b7f7d2}
+.relay-feedback.error{border-color:rgba(255,90,90,.5);background:rgba(255,70,70,.09);color:#ffd0d0}
+.relay-feedback.notice{border-color:rgba(255,190,60,.45);background:rgba(255,190,60,.09);color:#ffe2a3}
+@keyframes relay-spin{to{transform:rotate(360deg)}}
+#btn-filtered-relay:disabled{opacity:.78;cursor:wait;filter:saturate(.8)}
 .result-card{border-radius:7px}
 .result-actions .mini{min-height:36px}
 @media(max-width:480px){
@@ -325,7 +334,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <label>关键词 / 规则（空格或逗号分隔，命中即删除）</label>
       <input type="text" id="f-kw" placeholder="例：hk  0.1x  type:hysteria2  port:34567  re/^🇺🇸/  ！" oninput="filterInputChanged(this.value)" autocomplete="off">
       <div class="choice-grid" style="margin-top:7px">
-        <button type="button" class="choice" id="f-dup" data-fd="1" data-o="dropdup" aria-pressed="false"><i class="check"></i><span><b>删除复用节点</b><small>同协议+同地址端口只留第一个</small></span></button>
+        <button type="button" class="choice" id="f-dup" data-fd="1" data-o="dropdup" aria-pressed="false"><i class="check"></i><span><b>删除重复节点</b><small>连接参数完全相同才合并，SNI/指纹/路径不同会保留</small></span></button>
       </div>
       <div class="f-tip">支持 <code>关键词</code>（匹配节点名）、<code>type:hysteria2</code>、<code>port:34567</code>、<code>re/^🇭🇰/i</code>；加 <code>！</code> 前缀表示豁免不删。多个词之间是「或」，命中任一即删。</div>
       <div class="btn-row" style="margin-top:8px">
@@ -402,18 +411,20 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 
 <div class="relay-box">
         <b>🔗 新订阅链接</b><span>用当前 URL 和 UA 创建个人中转链接，可直接粘贴到客户端订阅。</span>
-        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的订阅链接</button>
+        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的全量订阅链接</button>
+        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成带当前筛选的持续订阅</button>
+        <div id="filtered-relay-feedback" class="relay-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+        <div class="hint">先在上方解析并设置节点删减，再生成筛选中转。客户端每次更新时，服务器都会对最新上游重新应用关键词/协议/端口规则、复用去重和手动删除；筛选规则会保存在此中转链接中。</div>
         <div id="relay-result" style="display:none"><input type="text" id="relay-url" readonly><div class="btn-row"><button type="button" class="btn btn-line" onclick="copyRelay()">📋 复制链接</button><button type="button" class="btn btn-line" onclick="window.open($('relay-url').value,'_blank')">↗️ 打开验证</button><button type="button" class="btn btn-line" onclick="showRelayQR()">▦ 二维码</button><button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">⬇️ 下载二维码</button></div><div class="qr-wrap" id="relay-qr" style="display:none"></div></div>
       </div>
 
     <div class="relay-notice">
-      <b>⚠️ 中转链接与本地操作互斥</b><br>
-      中转链接由服务器<b>从原始订阅源重新拉取</b>，浏览器本地做的以下修改<b>不会</b>传递到中转链接中：<br>
-      • <b>节点删减</b>（关键词过滤、手动 ✕ 删除、复用去重）— 中转链接始终返回全量节点<br>
-      • <b>IP 解析结果</b>（"解析域名为 IP"的缓存）— 服务器使用自己的 DNS<br>
-      • <b>标注模式在生成时固定</b> — 链接创建时会记录当时的标注模式（<code>不标注 / 地址:端口 / IP:端口 / 仅端口</code>），后续切换标注模式，已有链接<b>不会自动更新</b>。如需新模式请重新生成链接。<br><br>
-      <b>中转链接只记录</b>：原始订阅 URL、所选 UA、标注模式。本地删减和 IP 解析一概不传递。<br>
-      <b>建议</b>：先确认节点列表，再决定是用「生成配置」（带删减）还是「中转链接」（原始全量）。
+      <b>⚠️ 两种持续订阅链接</b><br>
+      • <b>全量订阅链接</b>：按原样从上游更新，只应用创建时固定的 UA 和节点名标注。<br>
+      • <b>带当前筛选的持续订阅</b>：创建时保存关键词/协议/端口规则、复用去重和手动删除项；之后每次客户端刷新，都会对最新上游重新应用这些规则。新增节点会按规则自动处理，节点改名或入口变更后，原来的手动删除项可能不再匹配。<br>
+      • 持续中转筛选暂不支持正则规则（<code>re/...</code>），以避免服务端高耗时匹配；请使用关键词、协议、端口、豁免规则或复用去重。<br>
+      • 规则在创建时复制到服务器，之后修改网页筛选不会改变已生成链接；要更新规则请重新创建。IP 解析结果不会传递，服务器自行解析。<br><br>
+      <b>提示</b>：中转 URL 本身相当于访问凭据，请勿公开分享。若筛选后没有剩余节点，客户端会收到转换失败而不是空订阅。
     </div>
   </div>
 

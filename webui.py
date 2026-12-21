@@ -7,12 +7,39 @@ import sys
 import os
 import json
 import tempfile
-from flask import Flask, request, jsonify, send_file, render_template_string
+import time
+import re
+from flask import Flask, request, jsonify, send_file, render_template_string, abort
+from werkzeug.exceptions import RequestEntityTooLarge
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from converter import SubConv
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
+OUTPUT_DIR = os.path.join(tempfile.gettempdir(), 'subconv-webui')
+OUTPUT_TTL = 60 * 60
+os.makedirs(OUTPUT_DIR, mode=0o700, exist_ok=True)
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({'success': False, 'error': '输入超过 2 MiB 限制'}), 413
+
+def cleanup_outputs(now=None):
+    now = time.time() if now is None else now
+    try:
+        names = os.listdir(OUTPUT_DIR)
+    except OSError:
+        return
+    for name in names:
+        if not name.startswith('subconv-'):
+            continue
+        path = os.path.join(OUTPUT_DIR, name)
+        try:
+            if os.path.isfile(path) and now - os.path.getmtime(path) > OUTPUT_TTL:
+                os.unlink(path)
+        except OSError:
+            pass
 
 HTML_TEMPLATE = '''
 <!DOCTYPE html>
@@ -45,8 +72,20 @@ HTML_TEMPLATE = '''
         .subtitle {
             text-align: center;
             color: #888;
-            margin-bottom: 30px;
+            margin-bottom: 14px;
         }
+        .legacy-notice {
+            margin: 0 auto 22px;
+            max-width: 760px;
+            padding: 11px 14px;
+            border: 1px solid rgba(255,190,60,.35);
+            border-radius: 8px;
+            background: rgba(255,190,60,.07);
+            color: #e8d7aa;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .legacy-notice a { color: #8eeaff; }
         .card {
             background: rgba(255,255,255,0.05);
             border-radius: 16px;
@@ -217,17 +256,18 @@ HTML_TEMPLATE = '''
     <div class="container">
         <h1>🔄 SubConv</h1>
         <p class="subtitle">通用订阅转换工具 - Clash / SingBox / V2Ray</p>
+        <p class="legacy-notice"><b>旧版本地界面</b>：此 Flask 页面仅建议在本机使用，不要直接暴露到公网。新功能与安全修复优先维护于 <a href="https://github.com/1131888403/subconv" rel="noopener noreferrer">独立网页构建版</a>。</p>
 
         <div class="tabs">
-            <div class="tab active" data-tab="url">URL 订阅</div>
+            <div class="tab" data-tab="url">URL 抓取已停用</div>
             <div class="tab" data-tab="file">文件上传</div>
-            <div class="tab" data-tab="text">文本输入</div>
+            <div class="tab active" data-tab="text">文本输入</div>
         </div>
 
         <div class="card">
-            <div id="tab-url" class="tab-content active">
-                <label>订阅 URL</label>
-                <input type="url" id="input-url" placeholder="https://example.com/subscribe?token=xxx">
+            <div id="tab-url" class="tab-content">
+                <label>旧 Flask UI 已停用服务器端 URL 抓取</label>
+                <p>URL 抓取会让本机服务代替浏览器访问任意地址。请改用上方静态网页，或先在其他客户端复制订阅内容后粘贴/上传。</p>
             </div>
 
             <div id="tab-file" class="tab-content">
@@ -235,7 +275,7 @@ HTML_TEMPLATE = '''
                 <input type="file" id="input-file" accept=".yaml,.yml,.json,.txt">
             </div>
 
-            <div id="tab-text" class="tab-content">
+            <div id="tab-text" class="tab-content active">
                 <label>粘贴订阅内容</label>
                 <textarea id="input-text" placeholder="粘贴 Base64 订阅、Clash YAML 或 SingBox JSON..."></textarea>
             </div>
@@ -337,15 +377,19 @@ HTML_TEMPLATE = '''
             }
         }
 
+        function escapeHTML(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
+
         function showResult(data) {
             const result = document.getElementById('result');
             let html = '<h3>✅ 转换成功</h3>';
-            html += '<p>节点数量：<strong>' + data.node_count + '</strong></p>';
+            html += '<p>节点数量：<strong>' + escapeHTML(data.node_count) + '</strong></p>';
 
-            if (data.nodes && data.nodes.length > 0) {
+            if (Array.isArray(data.nodes) && data.nodes.length > 0) {
                 html += '<div class="node-list">';
                 data.nodes.slice(0, 20).forEach(node => {
-                    html += '<div class="node-item">' + node + '</div>';
+                    html += '<div class="node-item">' + escapeHTML(node) + '</div>';
                 });
                 if (data.nodes.length > 20) {
                     html += '<div class="node-item">... 还有 ' + (data.nodes.length - 20) + ' 个节点</div>';
@@ -353,17 +397,18 @@ HTML_TEMPLATE = '''
                 html += '</div>';
             }
 
-            if (data.download_url) {
-                html += '<a href="' + data.download_url + '" class="download-link" download>📥 下载配置文件</a>';
+            if (typeof data.download_url === 'string' && /^\\/download\\/subconv-[A-Za-z0-9_-]+\\.(?:yaml|json|txt)$/.test(data.download_url)) {
+                html += '<a href="' + escapeHTML(data.download_url) + '" class="download-link" download>📥 下载配置文件</a>';
             }
 
             result.innerHTML = html;
+            result.className = 'result';
             result.style.display = 'block';
         }
 
         function showError(msg) {
             const result = document.getElementById('result');
-            result.innerHTML = '<h3>❌ 错误</h3><p>' + msg + '</p>';
+            result.innerHTML = '<h3>❌ 错误</h3><p>' + escapeHTML(msg) + '</p>';
             result.className = 'result error';
             result.style.display = 'block';
         }
@@ -380,18 +425,21 @@ def index():
 def api_convert():
     try:
         target = request.form.get('target', 'clash')
+        if target not in {'clash', 'singbox', 'v2ray'}:
+            return jsonify({'success': False, 'error': '不支持的输出格式'}), 400
         input_type = request.form.get('input_type', 'text')
+        if input_type not in {'url', 'file', 'text'}:
+            return jsonify({'success': False, 'error': '不支持的输入类型'}), 400
         input_data = request.form.get('input', '')
 
         converter = SubConv()
 
-        # Load subscription
+        # Loading arbitrary URLs here would turn a local Flask UI into an SSRF proxy.
         if input_type == 'url':
-            if not input_data.startswith(('http://', 'https://')):
-                return jsonify({'success': False, 'error': '无效的 URL'})
-            if not converter.load_from_url(input_data):
-                return jsonify({'success': False, 'error': '无法加载订阅'})
-        elif input_type == 'file':
+            return jsonify({'success': False, 'error': '旧 Flask UI 已停用 URL 抓取；请使用独立网页或 CLI'}), 410
+
+        # Load subscription
+        if input_type == 'file':
             file = request.files.get('file')
             if not file:
                 return jsonify({'success': False, 'error': '没有文件'})
@@ -407,19 +455,27 @@ def api_convert():
         # Get node list
         nodes = [f"[{n.protocol.value}] {n.name} - {n.server}:{n.port}" for n in converter.nodes]
 
-        # Create temp file for output
+        # Create a private, short-lived output file.
+        cleanup_outputs()
         ext = {'clash': 'yaml', 'singbox': 'json', 'v2ray': 'txt'}[target]
-        temp_file = tempfile.NamedTemporaryFile(mode='w', suffix=f'.{ext}', delete=False)
+        temp_file = tempfile.NamedTemporaryFile(mode='w', suffix=f'.{ext}', prefix='subconv-', dir=OUTPUT_DIR, delete=False)
         temp_path = temp_file.name
         temp_file.close()
+        os.chmod(temp_path, 0o600)
 
-        # Export
+        # Export and do not report success if the converter rejected the output.
         if target == 'clash':
-            converter.export_clash(temp_path)
+            exported = converter.export_clash(temp_path)
         elif target == 'singbox':
-            converter.export_singbox(temp_path)
-        elif target == 'v2ray':
-            converter.export_v2ray(temp_path)
+            exported = converter.export_singbox(temp_path)
+        else:
+            exported = converter.export_v2ray(temp_path)
+        if exported is False or not os.path.isfile(temp_path) or os.path.getsize(temp_path) == 0:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            return jsonify({'success': False, 'error': '生成配置失败'}), 500
 
         return jsonify({
             'success': True,
@@ -428,13 +484,21 @@ def api_convert():
             'download_url': f'/download/{os.path.basename(temp_path)}'
         })
 
+    except RequestEntityTooLarge:
+        raise
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)})
+        return jsonify({'success': False, 'error': str(e)}), 400
 
 @app.route('/download/<filename>')
 def download(filename):
-    temp_dir = tempfile.gettempdir()
-    return send_file(os.path.join(temp_dir, filename), as_attachment=True)
+    if not re.fullmatch(r'subconv-[A-Za-z0-9_-]+\.(?:yaml|json|txt)', filename):
+        abort(404)
+    path = os.path.join(OUTPUT_DIR, filename)
+    if not os.path.isfile(path):
+        abort(404)
+    response = send_file(path, as_attachment=True, download_name=filename)
+    response.call_on_close(lambda: os.path.exists(path) and os.unlink(path))
+    return response
 
 if __name__ == '__main__':
     print("Starting SubConv Web UI on http://127.0.0.1:5000")

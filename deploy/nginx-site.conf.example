@@ -1,4 +1,4 @@
-# Optional: define this zone inside nginx.conf's http {} block, then uncomment limit_req below:
+# 可选：在 nginx.conf 的 http {} 中定义限流区，再取消心跳 location 内 limit_req 的注释：
 # limit_req_zone $binary_remote_addr zone=subconv_online:10m rate=12r/m;
 server {
     listen 80;
@@ -28,7 +28,6 @@ server {
         proxy_set_header Host $host;
         proxy_cache off;
     }
-    # Set server_name and certificate paths for your domain.
     # Personal browser endpoint: Nginx keeps the upstream token server-side.
     # It accepts only URL + preset UA and forwards the token internally.
     location = /my-fetch {
@@ -40,7 +39,7 @@ server {
     }
     # Creates an opaque client subscription link; token remains server-side.
     location = /my-create {
-        proxy_pass http://127.0.0.1:8787/create?token=__SUBCONV_TOKEN__&url=$arg_url&ua=$arg_ua&tag=$arg_tag&target=$arg_target&options=$arg_options;
+        proxy_pass http://127.0.0.1:8787/create?token=__SUBCONV_TOKEN__&url=$arg_url&ua=$arg_ua&tag=$arg_tag&target=$arg_target&options=$arg_options&filters=$arg_filters;
         proxy_set_header Host $host;
         proxy_connect_timeout 10s;
         proxy_read_timeout 15s;

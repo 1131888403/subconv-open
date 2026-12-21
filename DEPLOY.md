@@ -1,6 +1,6 @@
 # 自建订阅中转服务部署
 
-本目录的 `fetch_proxy_v2.py` 是生产推荐的零依赖（仅 Python 标准库）的订阅抓取中转服务；
+本目录的 `fetch_proxy_v2.py` 是生产推荐的零依赖（仅 Python 标准库）的订阅抓取中转服务，
 `fetch_proxy.py` 是保留的 v1 兼容/回滚版本。
 用于解决两个问题：
 
@@ -31,7 +31,7 @@
 |------|------|
 | `/health` | 健康检查 |
 | `/my-fetch?url=<订阅地址>&ua=<客户端UA>&tag=<off|host|ip|port>` | 实时抓取并透传/标注上游内容（Nginx 注入 Token，Token 不出现在浏览器） |
-| `/my-create?url=<订阅地址>&ua=<客户端UA>&tag=<off|host|ip|port>` | 创建一个随机 opaque 中转 ID，并保存可选节点名标注模式，返回 `{"id":"..."}` |
+| `/my-create?url=<订阅地址>&ua=<客户端UA>&tag=<off|host|ip|port>&filters=<JSON>` | 创建随机 opaque 中转 ID；可选保存持久筛选快照（关键词/协议/端口、复用去重、最多 300 个手动删除项），每次回源后重筛选。正则不允许；请求 URL 总长度建议不超过 Nginx 默认限制 |
 | `POST /online/heartbeat` | 接收匿名浏览器 ID，并返回最近 90 秒的在线人数；请求体最大 1 KB |
 | `GET /online/count` | 只读查询当前在线人数；响应禁止缓存 |
 | `/sub/<id>` | 客户端可直接使用的订阅链接；服务端按保存的 URL/UA/tag 实时回源 |
@@ -39,7 +39,7 @@
 
 ## 部署步骤
 
-1. **解析域名**到服务器公网 IP（本项目示例使用 DuckDNS）。
+1. **解析域名**到服务器公网 IP（请替换为你自己的域名）。
 
 2. **安装服务文件**
 
@@ -82,8 +82,8 @@
    systemctl daemon-reload && systemctl enable --now subconv-fetch.service
    ```
 
-   **要用 v2（缓存 + UA 降级链 + Token 脱敏）**，先把文件复制到 `/opt/subconv-fetch/`
-   （`fetch_proxy_v2.py` 和 `converter.py` 都要，重建配置时靠后者），然后建缓存目录，
+   **生产环境应使用 v2（缓存 + UA 降级链 + Token 脱敏）**，先把
+   `fetch_proxy_v2.py` 和 `converter.py` 复制到 `/opt/subconv-fetch/`。然后建缓存目录，
    并用 systemd drop-in 覆盖 `ExecStart`（保留一份，方便随时回滚）：
 
    ```bash
