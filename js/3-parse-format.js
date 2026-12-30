@@ -89,27 +89,24 @@ function collect(obj,found){
   if(obj.Proxy) String(obj.Proxy).split(/\r?\n/).forEach(l=>{ const n=surgeLine(l); if(n) found.push(n); });
 }
 const NODES=[];
-function loadContent(text){
-  NODES.length=0;
-  MASTER=[];
-  FILTER_APPLIED={kept:[],removed:[],groups:[]};
+function parseSubscriptionText(text){
   const found=[];
   const t=String(text||'').trim();
-  if(!t) return {n:0, format:'空内容'};
+  if(!t) return {nodes:[], format:'空内容', warn:''};
 
   /* 1) JSON (sing-box) */
   if(/^[{[]/.test(t)){
     try{
       const j=JSON.parse(t);
       collect(j,found);
-      if(found.length) return done(found,'sing-box JSON');
+      if(found.length) return {nodes:found, format:'sing-box JSON', warn:''};
     }catch(e){}
   }
   /* 2) Surge CONF */
   if(/^\s*\[\s*Proxy\s*\]/im.test(t)){
     const sec=surgeSections(t);
     (sec['Proxy']||[]).concat(sec['proxy']||[]).forEach(l=>{ const n=surgeLine(l); if(n) found.push(n); });
-    if(found.length) return done(found,'Surge CONF');
+    if(found.length) return {nodes:found, format:'Surge CONF', warn:''};
   }
   /* 3) Clash YAML */
   if(/(^|\n)\s*proxies?\s*[::]/.test(t)||/(^|\n)\s*proxy-groups\s*[::]/.test(t)){
@@ -117,9 +114,9 @@ function loadContent(text){
     try{ y=parseYAML(t); }catch(e){ console.warn('yaml fail',e); }
     if(y){
       collect(y,found);
-      if(found.length) return done(found,'Clash YAML');
+      if(found.length) return {nodes:found, format:'Clash YAML', warn:''};
       const empty=Array.isArray(y.proxies)&&y.proxies.length===0;
-      return {n:0, format:'Clash YAML',
+      return {nodes:[], format:'Clash YAML',
         warn: empty ? '该 Clash 配置里的 proxies 是空的（机场按当前 User-Agent 下发了空壳模板）。请用 Clash Verge / v2rayN 抓取后复制原始 URI 订阅粘贴到「粘贴内容」。' : ''};
     }
   }
@@ -142,24 +139,130 @@ function loadContent(text){
       const n=parseURI(line);
       if(n) found.push(n);
     });
-    if(found.length) return done(found,'URI 订阅');
+    if(found.length) return {nodes:found, format:'URI 订阅', warn:''};
   }
-  return {n:0, format:'未知', warn:'无法识别内容格式。请确认粘贴的是完整订阅（Base64 订阅串 / Clash YAML / sing-box JSON / URI 列表）。'};
+  return {nodes:[], format:'未知', warn:'无法识别内容格式。请确认粘贴的是完整订阅（Base64 订阅串 / Clash YAML / sing-box JSON / URI 列表）。'};
+}
+function loadContent(text){
+  NODES.length=0;
+  MASTER=[];
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
+  const parsed=parseSubscriptionText(text);
+  if(!parsed.nodes.length) return {n:0, format:parsed.format, warn:parsed.warn};
 
-  function done(list,fmt){
-    list.forEach(x=>{ if(!NODES.some(y=>y.protocol===x.protocol&&y.server===x.server&&y.port===x.port&&y.uuid===x.uuid&&y.password===x.password&&y.name===x.name)) NODES.push(x); });
-    const fallback=parseNameMetadata(NODES);
-    if(fallback.meta && SUB_META.source!=='Subscription-Userinfo'){ SUB_META=Object.assign(SUB_META,fallback.meta); fallback.drop.forEach(n=>{const i=NODES.indexOf(n);if(i>=0)NODES.splice(i,1);}); }
-    dedupeNames(NODES);
-    NODES.forEach(n=>{ n._orig=String(n._orig||n.name||''); });
-    /* 母本 = 解析结果本身（未标注）；随后按删减规则派生 NODES。
-       tagNodes 生成的是新对象，因此 MASTER 里的节点名始终保持原始值。 */
-    MASTER=NODES.slice();
-    const restored=filterLoad(filterScopeId());
-    applyFilterAndTags();
-    if(!restored) renderFilterPanels();
-    return {n:NODES.length, format:fmt, master:MASTER.length, removed:(FILTER_APPLIED.removed||[]).length, restored:restored};
+  const seen=new Set();
+  for(const x of parsed.nodes){const key=JSON.stringify([x.name,filterDedupKey(x)]);if(!seen.has(key)){seen.add(key);NODES.push(x);}}
+  const fallback=parseNameMetadata(NODES);
+  if(fallback.meta && SUB_META.source!=='Subscription-Userinfo'){ SUB_META=Object.assign(SUB_META,fallback.meta); fallback.drop.forEach(n=>{const i=NODES.indexOf(n);if(i>=0)NODES.splice(i,1);}); }
+  dedupeNames(NODES);
+  NODES.forEach(n=>{ n._orig=String(n._orig||n.name||''); });
+  /* 母本 = 解析结果本身（未标注）；随后按删减规则派生 NODES。
+     tagNodes 生成的是新对象，因此 MASTER 里的节点名始终保持原始值。 */
+  MASTER=NODES.slice();
+  const restored=filterLoad(filterScopeId());
+  applyFilterAndTags();
+  if(!restored) renderFilterPanels();
+  return {n:NODES.length, format:parsed.format, master:MASTER.length, removed:(FILTER_APPLIED.removed||[]).length, restored:restored};
+}
+function loadMergedSubscriptions(items, opts){
+  opts=opts||{};
+  const usePrefix=opts.prefix!==false;
+  NODES.length=0;
+  MASTER=[];
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
+  const all=[];
+  const perSource=[];
+  const formats=new Set();
+  const seenLabels=Object.create(null);
+  let totalUpload=0, totalDownload=0, totalQuota=0, minExpire=null, hasAnyMeta=false;
+  let okSources=0;
+
+  (Array.isArray(items)?items:[]).forEach((item, idx)=>{
+    const baseLabel=String((item&&item.label)||('源'+(idx+1))).trim()||('源'+(idx+1));
+    let label=baseLabel;
+    if(seenLabels[baseLabel]){
+      seenLabels[baseLabel]++;
+      label=baseLabel+' #'+seenLabels[baseLabel];
+    }else{
+      seenLabels[baseLabel]=1;
+    }
+    if(!item || !item.ok || !item.text){
+      perSource.push({label, ok:false, nodes:0, format:'', error:(item&&item.error)||'抓取失败', meta:null});
+      return;
+    }
+    const parsed=parseSubscriptionText(item.text);
+    if(!parsed.nodes.length){
+      perSource.push({label, ok:false, nodes:0, format:parsed.format, error:parsed.warn||'未解析到节点', meta:item.meta||null});
+      return;
+    }
+    const local=[];
+    const seen=new Set();
+    for(const x of parsed.nodes){const key=JSON.stringify([x.name,filterDedupKey(x)]);if(!seen.has(key)){seen.add(key);local.push(x);}}
+    const fallback=parseNameMetadata(local);
+    let srcMeta=(item.meta && (item.meta.upload||item.meta.download||item.meta.total||item.meta.expire)) ? item.meta : null;
+    if(fallback.drop && fallback.drop.size){
+      fallback.drop.forEach(n=>{ const i=local.indexOf(n); if(i>=0) local.splice(i,1); });
+      if(!srcMeta && fallback.meta) srcMeta=fallback.meta;
+    }
+    if(!local.length){
+      perSource.push({label, ok:false, nodes:0, format:parsed.format, error:'剔除信息节点后无可用节点', meta:srcMeta});
+      return;
+    }
+    if(srcMeta){
+      hasAnyMeta=true;
+      totalUpload+=Number(srcMeta.upload)||0;
+      totalDownload+=Number(srcMeta.download)||0;
+      totalQuota+=Number(srcMeta.total)||0;
+      if(srcMeta.expire && (!minExpire || srcMeta.expire<minExpire)) minExpire=srcMeta.expire;
+    }
+    okSources++;
+    formats.add(parsed.format);
+    const lead='['+label+']';
+    local.forEach(n=>{
+      const rawName=String(n.name||n.protocol||'node');
+      n._rawName=rawName;
+      n._source=label;
+      if(usePrefix && !rawName.startsWith(lead)) n.name=lead+' '+rawName;
+      all.push(n);
+    });
+    perSource.push({label, ok:true, nodes:local.length, format:parsed.format, error:'', meta:srcMeta});
+  });
+
+  if(!all.length){
+    const errs=perSource.filter(s=>!s.ok).map(s=>s.label+': '+s.error).slice(0,3).join('；');
+    return {n:0, format:'多源聚合', warn:errs||'所有订阅源均无法解析', okSources:0, totalSources:perSource.length, perSource};
   }
+
+  dedupeNames(all);
+  all.forEach(n=>{ n._orig=String(n.name||''); });
+  Array.prototype.push.apply(NODES, all);
+  const used=totalUpload+totalDownload;
+  SUB_META={
+    source: hasAnyMeta ? 'merged' : 'browser',
+    upload: totalUpload,
+    download: totalDownload,
+    total: totalQuota,
+    expire: minExpire,
+    used: used,
+    remaining: totalQuota ? Math.max(0, totalQuota-used) : null,
+    title: perSource.filter(s=>s.ok).map(s=>s.label).slice(0,3).join(' + '),
+    sources: perSource
+  };
+  MASTER=NODES.slice();
+  const restored=filterLoad(filterScopeId());
+  applyFilterAndTags();
+  if(!restored) renderFilterPanels();
+  return {
+    n: NODES.length,
+    format: '聚合 '+okSources+'/'+perSource.length+' 源'+(formats.size?'（'+Array.from(formats).join(' + ')+'）':''),
+    master: MASTER.length,
+    removed: (FILTER_APPLIED.removed||[]).length,
+    restored: restored,
+    okSources: okSources,
+    totalSources: perSource.length,
+    failedSources: perSource.filter(s=>!s.ok),
+    perSource: perSource
+  };
 }
 function parseNameMetadata(list){
   const m={source:'node-name',upload:0,download:0,total:0,expire:null}, drop=new Set(); let remain=0;
@@ -178,10 +281,20 @@ function parseNameMetadata(list){
   m.used=m.upload+m.download; if(remain)m.total=Math.max(m.total,remain+m.used); m.remaining=m.total?Math.max(0,m.total-m.used):null; return {meta:(m.total||m.used||m.expire)?m:null,drop};
 }
 function dedupeNames(list){
+  const used=new Set();
   const seen={};
   list.forEach(n=>{
     let base=n.name||n.protocol;
-    if(seen[base]!=null){ seen[base]++; n.name=base+' #'+seen[base]; }
-    else seen[base]=0;
+    let cand=base;
+    if(used.has(cand)){
+      let k=(seen[base]||0)+1;
+      while(used.has(base+' #'+k)) k++;
+      seen[base]=k;
+      cand=base+' #'+k;
+    }else{
+      seen[base]=seen[base]||0;
+    }
+    used.add(cand);
+    n.name=cand;
   });
 }

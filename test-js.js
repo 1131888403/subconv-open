@@ -1,4 +1,4 @@
-/* Node 端功能测试：加载 app.js（stub 掉 DOM），用真实订阅验证解析+生成 */
+/* Node 端功能测试：加载 app.js（stub 掉 DOM），用合成样本验证解析+生成 */
 const fs=require('fs');
 const vm=require('vm');
 
@@ -56,11 +56,10 @@ function show(t,v){ console.log('\n===== '+t+' ====='); console.log(v); }
 let pass=0, fail=0;
 function chk(name, cond, extra){ if(cond){pass++; console.log('  ✓ '+name);} else {fail++; console.log('  ✗ '+name+(extra?'  ['+extra+']':''));} }
 
-/* Private build must never regress to the retired relay host. */
+/* Public distributions do not bind a relay. */
 chk('公有构建默认不绑定维护者 relay', g('SELF_HOSTED_RELAY')==='');
-
 /* 1. VLESS Reality base64 订阅 */
-console.log('\n## 1. Rincloud VLESS-Reality (base64 URI)');
+console.log('\n## 1. Synthetic VLESS-Reality (base64 URI)');
 let r=run(`loadContent(${JSON.stringify(rinB64)})`);
 chk('解析 7 节点', r.n===7, 'got '+r.n);
 chk('格式=URI 订阅', r.format==='URI 订阅', r.format);
@@ -69,11 +68,10 @@ show('节点名', names.join(' | '));
 chk('节点名来自 fragment', names[0]==='HK01' && names[6]==='DE01', names[0]+'/'+names[6]);
 let first=g('NODES')[0];
 chk('protocol vless', first.protocol==='vless');
-chk('reality 公钥', !!first.reality && first.reality.public_key.startsWith('wfREB'), JSON.stringify(first.reality));
+chk('reality 公钥', !!first.reality && first.reality.public_key.startsWith('SYNTHETIC-REALITY-PUBLIC-KEY-01'), JSON.stringify(first.reality));
 chk('flow', first.flow==='xtls-rprx-vision', first.flow);
 chk('sni', first.sni==='demo.example.com', first.sni);
 chk('端口', first.port===54183, String(first.port));
-
 /* 2. 生成各种格式并回读 */
 console.log('\n## 2. 生成 + 回读');
 const fmts={
@@ -117,7 +115,7 @@ try{ const j=JSON.parse(out.singbox);
 try{
   const y=run(`parseYAML(${JSON.stringify(out.clash)})`);
   chk('clash 合法 YAML', !!y.proxies && y.proxies.length===7, y&&y.proxies?y.proxies.length:'-');
-  chk('clash reality-opts 连字符', y.proxies[0]['reality-opts']['public-key'].startsWith('wfREB'), JSON.stringify(y.proxies[0]['reality-opts']));
+  chk('clash reality-opts 连字符', y.proxies[0]['reality-opts']['public-key'].startsWith('SYNTHETIC-REALITY-PUBLIC-KEY-01'), JSON.stringify(y.proxies[0]['reality-opts']));
   const realityIds=(y.proxies||[]).map(p=>p['reality-opts']&&p['reality-opts']['short-id']).filter(Boolean);
   chk('clash Reality short-id 全为字符串', realityIds.length===7&&realityIds.every(x=>typeof x==='string'), JSON.stringify(realityIds));
   chk('clash Reality short-id 强制引号', (out.clash.match(/short-id: \"/g)||[]).length===7, out.clash.match(/short-id:.*$/gm));
@@ -215,7 +213,7 @@ run(`loadContent(${JSON.stringify(rinB64)})`);
 const surge=run(`buildSurge(NODES,{groups:'all',rule:true})`);
 const qx=run(`buildQX(NODES,{groups:'all'})`);
 chk('Surge 无伪造 short-id', !/reality-short-id=0123456789abcdef/.test(surge));
-chk('Surge 合成 short-id', /reality-short-id=1234567890abcd/.test(surge));
+chk('Surge 合成 short-id', /reality-short-id=c0ffee01/.test(surge));
 const mainLine=(surge.split('\n').find(l=>/节点选择 = select/.test(l))||'');
 chk('Surge select 组不带测速参数', !/url=http/.test(mainLine));
 const autoLine=(surge.split('\n').find(l=>/自动选择 = url-test/.test(l))||'');
@@ -223,7 +221,7 @@ chk('Surge url-test 组带测速参数', /url=http/.test(autoLine)&&/interval=/.
 chk('Surge 段落完整', ['[General]','[Proxy]','[Proxy Group]','[Rule]'].every(x=>surge.includes(x)));
 chk('Surge 含 DIRECT 规则', /FINAL,Proxy/.test(surge)||/GEOIP/.test(surge));
 chk('QX 段落完整', ['[SERVER_LOCAL]','[SERVER_REMOTE]','[POLICY]','[FILTER_LOCAL]'].some(x=>qx.toUpperCase().includes(x)));
-chk('QX 合成 short_id', /short_id=1234567890abcd/.test(qx)&&!/short_id=0123456789abcdef/.test(qx));
+chk('QX 合成 short_id', /short_id=c0ffee01/.test(qx)&&!/short_id=0123456789abcdef/.test(qx));
 const sing9=JSON.parse(run(`buildSing(NODES,{groups:'all',rule:true,geo:true})`));
 const tags9=sing9.outbounds.filter(o=>['selector','urltest'].includes(o.type)).map(o=>o.tag);
 chk('sing-box 组无重复', new Set(tags9).size===tags9.length, tags9.join(','));
@@ -386,6 +384,12 @@ chk('留1删N 至少保留一个存活节点', leftTrojan.length === 1, JSON.str
 /* 历史 bug：'+*.playstation.net' 会让 v1.19.30 整个配置加载失败 "invalid domain"，
    不是功能降级而是代理完全起不来。mihomo 中匹配任意层级的合法前缀是 '+'（非 '+*'）。 */
 const cfgAll=run('buildClash(NODES,{groups:"all",test:true,rule:true})');
+const publicSingSafety=JSON.parse(run('buildSing(NODES,{groups:"all",rule:true,geo:true})'));
+const publicSurgeSafety=run('buildSurge(NODES,{groups:"all",rule:false})');
+const publicClashSafety=run('parseYAML('+JSON.stringify(cfgAll)+')');
+chk('Clash 默认仅 loopback 监听且无未认证控制端',publicClashSafety['bind-address']==='127.0.0.1'&&publicClashSafety['allow-lan']===false&&!('external-controller' in publicClashSafety)&&!('external-controller-cors' in publicClashSafety));
+chk('sing-box 默认关闭未认证 Clash API',!publicSingSafety.experimental||!publicSingSafety.experimental.clash_api);
+chk('Surge 默认不启用 HTTP API、MITM 或证书跳过',!publicSurgeSafety.includes('http-api =')&&!publicSurgeSafety.includes('skip-certificate-check')&&!publicSurgeSafety.includes('[MITM]'));
 const fif=(cfgAll.match(/fake-ip-filter:\n((?:[ \t]+- .*\n?)+)/)||[,''])[1];
 chk('生成的 Clash 配置含 fake-ip-filter 段', fif.trim().length>0, fif.slice(0,60));
 const fifItems=fif.split('\n').map(s=>s.trim().replace(/^-\s*/,'').replace(/^"|"$/g,'')).filter(Boolean);
@@ -436,4 +440,5 @@ const realInMain=main2?main2.proxies.filter(p=>nmSet.has(p)):[];
 chk('无测速时主组收纳全部节点（扁平非嵌套）', !!main2&&realInMain.length===nodeNames.length, realInMain.length+'/'+nodeNames.length);
 
 show('汇总', `PASS ${pass}  FAIL ${fail}`);
-process.exit(fail?1:0);
+if(fail)process.exitCode=1;
+else require('./test-ui.js')().catch(error=>{console.error(error);process.exitCode=1;});

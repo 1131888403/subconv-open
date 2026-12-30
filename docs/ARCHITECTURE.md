@@ -1,39 +1,29 @@
-# Architecture
+# Architecture — SubConv v2
 
 ## Browser UI
 
-`template.html` 提供页面结构和样式，`js/` 按编号拆分功能。`build.js` 将这些模块按顺序合并到 `app.js`，并注入 `template.html`，生成无需 CDN 的单文件 `index.html`。
+`template.html` and numbered `js/` modules are bundled by `build.js` into a standalone `index.html`. The default `SUBCONV_RELAY_ORIGIN` is empty, so the generic release is offline-capable and online URL mode defaults to direct browser fetch (subject to source CORS); third-party proxies require an explicit choice and confirmation; it does not call a maintainer-hosted relay. A deployment-specific build may set an owned HTTPS origin, e.g. `SUBCONV_RELAY_ORIGIN=https://subconv.example.com node build.js`, and must be served from that same origin. Do not distribute that personalized output as the generic public single-file release.
 
-浏览器端负责解析订阅、节点名标注、格式生成、二维码和本地文件/粘贴内容处理。二维码在本地生成，不上传链接。
+## Optional self-hosted relay
 
-公开版的 `SELF_HOSTED_RELAY` 默认为空，避免默认依赖维护者的服务器。部署者可在自己的构建副本中设置 relay origin。
+`fetch_proxy_v2.py` is optional and should bind only to loopback behind Nginx. `converter.py` uses PyYAML; install it for conversion, persistent filter and merge/rebuild features. The backend accepts `X-Subconv-Token` for protected internal operations. Nginx maps same-origin `POST` JSON `/my-fetch`, `/my-create` and `/my-update` to `/fetch`, `/create`, `/update`, injects the backend token in that header, and requires HTTPS plus Basic Auth. Do not pass tokens or subscription URLs in query parameters. Do not expose backend `/fetch`, `/create`, `/update`, `/refresh`, or port 8787 publicly.
 
-## Python converter
+Read-only routes are `GET /health`, `GET /substat/<id>` and client-facing `GET /sub/<id>`. Basic Auth applies to owner browser operations; it cannot protect `/sub/<id>` from compatible clients, so its opaque ID is a bearer credential. Nginx must disable proxy cache and access logging for API routes, suppress backend CORS headers, and avoid logging request bodies/credentials at any upstream CDN/WAF.
 
-`converter.py` 是 CLI 和 relay 重建逻辑共用的解析/生成核心，负责 URI、Clash YAML、sing-box JSON、Surge 等格式之间的转换。
-
-## Optional relay
-
-`fetch_proxy_v2.py` 是可选的自建服务：
-
-1. 接收经过 Nginx 注入的服务端 Token；
-2. 校验上游 URL，阻止私网、保留地址、危险端口和不安全重定向；
-3. 根据客户端 User-Agent 获取上游订阅；
-4. 在需要时使用 `converter.py` 重建目标格式；
-5. 为长期订阅保存随机 relay ID，并支持缓存和陈旧副本回退。
-
-relay 不应作为公共开放代理部署。Token 必须通过权限受限的环境文件提供，relay 数据文件也必须限制权限。
+The default `--ttl 900` is a 15-minute application cache, filled on demand by requests—not a periodic background fetch. Relay records persist upstream URL/UA/settings; cache files persist upstream payload. Operators can read them, so filesystem permissions, backups and logs are inside the privacy boundary. Response headers remain `Cache-Control: no-store`.
 
 ## Data flow
 
 ```text
-paste/file/direct URL
-        │
-        ▼
- browser parser ──► local output / QR
-        │
-        └── optional self-hosted relay ──► upstream subscription
-                                             │
-                                             ▼
-                                  format-preserving response
+unbound public single-file ──► offline/local processing or direct URL (CORS permitting)
+
+same-origin personalized UI ── POST JSON + Basic Auth ──► Nginx
+                                                        │ inject X-Subconv-Token
+                                                        ▼
+                                               loopback fetch_proxy_v2
+                                                        │ SSRF-checked fetch
+                                                        ▼
+                                               user-selected upstream
+
+subscription client ── GET /sub/<opaque-id> ──► Nginx ──► loopback relay ──► upstream/cache
 ```

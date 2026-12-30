@@ -188,6 +188,7 @@ function refreshNameTags(){
 }
 async function resolveNodeIPs(btn){
   if(!Array.isArray(NODES) || !NODES.length){ const m=$('msg'); if(m){m.className='msg warn';m.textContent='请先解析订阅';} return; }
+  if(!window.confirm('解析域名会将节点主机名发送给公共 DNS 服务（阿里、DNSPod 或 Cloudflare），是否继续？'))return;
   const old=btn?btn.textContent:''; if(btn){btn.disabled=true;btn.textContent='解析中…';}
   const m=$('msg'); if(m){m.className='msg';m.textContent='正在解析 '+new Set(NODES.map(n=>n.server).filter(Boolean)).size+' 个域名/IP…';}
   try{

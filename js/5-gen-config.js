@@ -54,20 +54,23 @@ const CITY={'hongkong':'HK','hk':'HK','tokyo':'JP','tyo':'JP','osaka':'JP','kual
 'Rawalpindi':'PK','chittagong':'BD','colombo':'LK','fukuoka':'JP','nagoya':'JP','sapporo':'JP','kansai':'JP',
 'kyoto':'JP','yokohama':'JP','incheon':'KR','busan':'KR','daegu':'KR','changhua':'TW','taichung':'TW'};
 function detectRegion(n){
-  // _orig：节点名标注（出口地址/复用）会改写 name，分组必须以原名为准
-  const nm=String(n._orig||n.name||'');
+  // _rawName / _orig：机场前缀与节点名标注（出口地址/复用）会改写 name，分组必须以原名为准
+  const nm=String(n._rawName||n._orig||n.name||'');
   const raw=nm+' '+String(n.server||'');
   let low=raw.toLowerCase().replace(/[\s\-_·．.]/g,'');
-  // 显式两位国家码：HK01 / SG-01 / us02
+  // 显式两位国家码：HK01 / SG-01 / us02（仅接受已知国家码，避免误把 HY2/SS01 当国家）
   let m=/(?:^|[^a-z])([a-z]{2})[-_ ]?\d{1,2}(?:[^a-z]|$)/i.exec(nm);
-  if(m){ const cc=m[1].toUpperCase(); if(cc!=='ID'&&cc!=='IP'&&cc!=='OS'&&cc!=='TV'&&cc!=='PC'&&cc!=='TL'&&cc!=='LN') return {cc}; }
-  m=/(?:^|[^a-z])([a-z]{2})(?=[0-9]{1,2}\b|\b)/i.exec(nm);
+  if(m){
+    const rawCc=m[1].toUpperCase();
+    const cc=rawCc==='UK'?'GB':rawCc;
+    if(CC2ZH[cc]) return {cc};
+  }
   // 中文国家/地区名
   for(const [zh,cc] of Object.entries(CN2CC)){ if(raw.includes(zh)) return {cc, zh}; }
   // 城市/英文国家名
   for(const [city,cc] of Object.entries(CITY)){ if(low.includes(city.replace(/[\s\-_]/g,''))) return {cc}; }
-  // emoji 国旗 → 两位码
-  m=/([\uD83C-\uDDFF]{2})/.exec(nm);
+  // emoji 国旗 → 两位码（使用 Unicode 码点范围匹配完整区域指示符对）
+  m=/([\u{1F1E6}-\u{1F1FF}]{2})/u.exec(nm);
   if(m){ try{ const cc=Array.from(m[0]).map(ch=>String.fromCharCode(0x41+ch.codePointAt(0)-0x1F1E6)).join('');
     if(/^[A-Z]{2}$/.test(cc)) return {cc}; }catch(e){} }
   return {cc:'XX'};
@@ -113,11 +116,34 @@ function groupNodes(nodes,opts){
   if(opts.groups===false||opts.groups==='none')
     return {groups:[], order:[], sel:names.slice(), all:names};
 
-  const MODE=opts.groups==='all'?'all':(opts.groups==='region'?'region':'auto');
+  const MODE=opts.groups==='all'?'all':(opts.groups==='auto'?'auto':((opts.groups==='region'||opts.region)?'region':'auto'));
   const byRegion={};
   for(const n of nodes){ const rg=regionLabel(n); (byRegion[rg]=byRegion[rg]||[]).push(n.name); }
   const regions=Object.keys(byRegion);
+  const bySource={};
+  const sourceOrder=[];
+  for(const n of nodes){
+    const src=String(n._source||'').trim();
+    if(!src) continue;
+    if(!bySource[src]){ bySource[src]=[]; sourceOrder.push(src); }
+    bySource[src].push(n.name);
+  }
+  const sourceGroups=[];
+  if(sourceOrder.length>=2){
+    const taken=new Set(names.concat(regions).concat(['🚀 节点选择','♻️ 自动选择','🐠 自动选择','🎯 故障转移','🔰 手动选择']));
+    sourceOrder.forEach(src=>{
+      let gn='✈️ '+src;
+      if(taken.has(gn)){
+        let k=2; while(taken.has(gn+' #'+k)) k++;
+        gn=gn+' #'+k;
+      }
+      taken.add(gn);
+      sourceGroups.push({name:gn, type:'select', members:bySource[src].slice()});
+    });
+  }
+  const srcNames=sourceGroups.map(g=>g.name);
   const mk=rg=>({name:rg, type:byRegion[rg].length>=2?'url-test':'select', members:byRegion[rg].slice()});
+  const mkRegion=rg=>({name:rg, type:(opts.test&&byRegion[rg].length>=2)?'url-test':'select', members:byRegion[rg].slice()});
   let groups=[];
 
   if(MODE==='all'){
@@ -126,25 +152,33 @@ function groupNodes(nodes,opts){
     const manual  ={name:'🔰 手动选择', type:'select',   members:names.slice()};
     groups=[{name:'🚀 节点选择', type:'select',
              // Keep nodes directly in the main selector for clients that do not expand nested groups.
-             members:[autoAll.name, fbAll.name].concat(regions).concat(regions.length?[manual.name]:[]).concat(names)},
-            autoAll, fbAll].concat(regions.map(mk)).concat(regions.length?[manual]:[]);
+             members:[autoAll.name, fbAll.name].concat(srcNames).concat(regions).concat(regions.length?[manual.name]:[]).concat(names)},
+            autoAll, fbAll].concat(sourceGroups).concat(regions.map(mk)).concat(regions.length?[manual]:[]);
+  } else if(MODE==='region'){
+    const head=opts.test?['♻️ 自动选择']:[];
+    groups=[{name:'🚀 节点选择', type:'select',
+             // Keep nodes directly in the main selector alongside region groups for compatibility.
+             members:head.concat(srcNames).concat(regions).concat(names)}];
+    if(opts.test) groups.push({name:'♻️ 自动选择', type:'url-test', members:names.slice()});
+    groups=groups.concat(sourceGroups).concat(regions.map(mkRegion));
   } else {
     // Keep one flat main selector. Some Android clients turn nested region
     // groups into separate tabs and then fail to expose their node members.
     // The main group must stay manually selectable. Automatic testing is
     // exposed as a separate group, rather than replacing node selection.
-    groups=[{name:'🚀 节点选择', type:'select', members:names.slice()}];
+    groups=[{name:'🚀 节点选择', type:'select', members:srcNames.concat(names.slice())}];
     // 开启测速时补一个全节点 url-test，但不改变主组类型
     if(opts.test){
-      groups=[{name:'🚀 节点选择', type:'select', members:['♻️ 自动选择'].concat(names.slice())},
+      groups=[{name:'🚀 节点选择', type:'select', members:['♻️ 自动选择'].concat(srcNames).concat(names.slice())},
               {name:'♻️ 自动选择', type:'url-test', members:names.slice()}];
     }
+    if(sourceGroups.length) groups=groups.concat(sourceGroups);
   }
   const seen=new Set();
   const out=groups.filter(g=>g.name&&!seen.has(g.name)&&(seen.add(g.name),true));
   return {groups:out, order:out.map(g=>g.name), sel:out.map(g=>g.name), all:names};
 }
-const AUTO_GROUP={url:'http://www.gstatic.com/generate_204',interval:300,tolerance:50,lazy:true};
+const AUTO_GROUP={url:'http://www.gstatic.com/generate_204',interval:3600,tolerance:50,lazy:true};
 /* 展开：把 group 模型转成 [{name, type, members(最终成员名，含组名或节点名)}] */
 function expandGroups(nodes,grp){
   const names=new Set(nodes.map(n=>n.name));
@@ -180,10 +214,9 @@ function buildClash(list,opt){
   }
   policy.push('MATCH,'+(hasStr('🐟 漏网之鱼')?'🐟 漏网之鱼':(pg[0]?pg[0].name:'DIRECT')));
   const cfg=clean({
-    'mixed-port':7890, 'allow-lan':false, 'bind-address':'*', mode:opt.rule?'rule':'global',
+    'mixed-port':7890, 'allow-lan':!!opt.lan, 'bind-address':opt.lan?'*':'127.0.0.1', mode:opt.rule?'rule':'global',
     'log-level':'info', ipv6:false, 'unified-delay':true, 'tcp-concurrent':true,
-    'find-process-mode':'strict', 'external-controller':'127.0.0.1:9090',
-    'external-controller-cors':{'allow-private-network':true, 'allow-origins':['*']},
+    'find-process-mode':'strict',
     profile:{'store-selected':true,'store-fake-ip':true},
     'geodata-mode':true, 'geo-auto-update':true, 'geo-update-interval':24,
     'geox-url':{'geoip':'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat','geosite':'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat'},
@@ -209,10 +242,11 @@ function buildSing(list,opt){
   const names=list.map(n=>n.name);
   const grps=expandGroups(list,g);
   const mainTag=grps.length?grps[0].name:'direct';
+  const useRules=!!opt.rule && opt.geo!==false;
   const obs=[
-    {type:'mixed',tag:'mixed-in',listen:'127.0.0.1',listen_port:2080,sniff:true},
+    {type:'mixed',tag:'mixed-in',listen:'127.0.0.1',listen_port:2080},
     {type:'tun',tag:'tun-in',interface_name:'sing-tun',address:['172.19.0.1/30','fd00:dead:beef::1/64'],
-      auto_route:true,strict_route:false,sniff:true,platform:{http_proxy:{enabled:false}}}
+      auto_route:true,strict_route:false,platform:{http_proxy:{enabled:false}}}
   ];
   const outs=[];
   if(grps.length){
@@ -220,77 +254,68 @@ function buildSing(list,opt){
       const members=gr.members.slice();
       if(!members.length) return;
       if(gr.type==='url-test') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members},AUTO_GROUP_SING));
-      else if(gr.type==='fallback') outs.push({type:'urltest',tag:gr.name,outbounds:members,interrupt_exists_connection:true,url:AUTO_GROUP_SING.url,interval:AUTO_GROUP_SING.interval});
-      else if(gr.type==='load-balance') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members,interrupt_exists_connection:true},AUTO_GROUP_SING));
+      else if(gr.type==='fallback') outs.push({type:'urltest',tag:gr.name,outbounds:members,interrupt_exist_connections:true,url:AUTO_GROUP_SING.url,interval:AUTO_GROUP_SING.interval});
+      else if(gr.type==='load-balance') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members,interrupt_exist_connections:true},AUTO_GROUP_SING));
       else outs.push({type:'selector',tag:gr.name,outbounds:gr.name===grps[0].name?uniq(members.concat(['direct'])):members,default:members[0]});
     });
   } else {
     outs.push({type:'selector',tag:'节点选择',outbounds:names.slice(),default:names[0]});
   }
   outs.push({type:'direct',tag:'direct'});
-  outs.push({type:'block',tag:'block'});
-  outs.push({type:'dns',tag:'dns-out'});
   list.forEach(n=>{ const o=node2sing(n); if(o) outs.push(o); });
   const rules=[
     {action:'sniff'},
-    {action:'route',outbound:'dns-out',protocol:['dns']},
-    {action:'route',outbound:'direct',rule_set:'private'},
+    {action:'hijack-dns',protocol:'dns'},
+    {action:'route',outbound:'direct',ip_is_private:true},
     {action:'route',outbound:'direct',clash_mode:'Direct'},
     {action:'route',outbound:mainTag,clash_mode:'Proxy'},
-    {action:'route',outbound:'block',protocol:['quic']},
+    {action:'reject',protocol:'quic'},
   ];
-  if(opt.rule&&opt.geo){
+  const rs=[];
+  if(useRules){
+    rules.push({action:'reject',rule_set:'geosite-ads'});
     rules.push({action:'route',outbound:'direct',rule_set:'geoip-cn'});
     rules.push({action:'route',outbound:'direct',rule_set:'geosite-cn'});
+    rs.push({tag:'geosite-ads',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-category-ads-all.srs',download_detour:'direct'});
+    rs.push({tag:'geoip-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',download_detour:'direct'});
+    rs.push({tag:'geosite-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs',download_detour:'direct'});
   }
-  rules.push({action:'route',outbound:mainTag});
-  const rs=[{tag:'private',type:'remote',format:'binary',
-    url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip_private.srs',download_detour:'direct'}];
-  if(opt.rule&&opt.geo){
-    rs.push({tag:'geoip-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip_cn.srs',download_detour:'direct'});
-    rs.push({tag:'geosite-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite_category-cn.srs',download_detour:'direct'});
-  }
+  const dnsRules=[
+    {action:'route',server:'local',clash_mode:'Direct'}
+  ];
+  if(useRules) dnsRules.push({action:'route',server:'local',rule_set:'geosite-cn'});
   const cfg=clean({
     log:{level:'info',timestamp:true},
     dns:{
       servers:[
-        {tag:'remote',address:'https://dns.cloudflare.com/dns-query',detour:mainTag,strategy:'prefer_ipv4'},
-        {tag:'local',address:'https://dns.alidns.com/dns-query',detour:'direct',strategy:'prefer_ipv4'},
-        {tag:'localhost',address:'local',detour:'direct'}
+        {tag:'remote',address:'https://dns.cloudflare.com/dns-query',address_resolver:'local',detour:mainTag,strategy:'prefer_ipv4'},
+        {tag:'local',address:'https://223.5.5.5/dns-query',detour:'direct',strategy:'prefer_ipv4'}
       ],
-      rules:[
-        {action:'route',server:'local',clash_mode:'Direct'},
-        {action:'route',server:'local',outbound:'direct'},
-        {action:'route',server:'local',query_type:['HTTPS']}
-      ],
+      rules:dnsRules,
       final:'remote', independent_cache:true, disable_cache:false
     },
     inbounds:obs, outbounds:outs,
-    route:{rules, final:mainTag, auto_detect_interface:true, max_open_files:10240,
-      sniff:{override_destination:true}, rule_set:rs},
-    experimental:{cache:{enabled:true},
-      clash_api:{external_controller:'127.0.0.1:9097',external_ui:'ui',
-        external_ui_download_url:'https://github.com/zephyruso/zashboard/releases/latest/download/dist.zip',
-        mode:'rule'}}
+    route:{rules, final:mainTag, auto_detect_interface:true, rule_set:rs.length?rs:undefined},
+    experimental:{cache_file:{enabled:true}}
   });
   return JSON.stringify(cfg,null,2);
 }
-const AUTO_GROUP_SING={url:'http://www.gstatic.com/generate_204',interval:'3m'};
+const AUTO_GROUP_SING={url:'http://www.gstatic.com/generate_204',interval:'1h'};
 
 /* ================= Surge ================= */
 function buildSurge(list,opt){
   opt=opt||{};
-  const g=groupNodes(list,{...opt,groups:opt.groups||'region'});
+  const g=groupNodes(list,opt);
   const L=[], names=list.map(n=>n.name);
   L.push('[General]');
   L.push('skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, 172.25.0.0/16, 127.0.0.1, localhost, *.local, *.crashlytics.com');
   L.push('allow-wifi-access = false'); L.push('ipv6 = false');
   L.push('enhanced-mode-by-rule = false'); L.push('show-error-page-for-reject = true');
-  L.push('all-hybrid = false'); L.push('http-api = 1');
+  L.push('all-hybrid = false');
+  // Keep local management API disabled unless a future UI offers authenticated opt-in.
   L.push('test-timeout = 5'); L.push('internet-test-url = http://cp.baidu.com/');
   L.push('proxy-test-url = http://www.gstatic.com/generate_204');
   L.push('hijack-dns = *:53'); L.push('dns-server = 223.5.5.5, 119.29.29.29, system');
-  L.push('skip-proxy = 127.0.0.1');
   L.push('');
   L.push('[Proxy]');
   list.forEach(n=>{ const s=node2surge(n); if(s) L.push(n.name+' = '+s); });
@@ -300,21 +325,23 @@ function buildSurge(list,opt){
     const t=gr.type==='url-test'?'url-test':(gr.type==='fallback'?'fallback':'select');
     const body=gr.members.join(', ');
     if(t==='select') L.push(`${gr.name} = select, ${body}`);
-    else L.push(`${gr.name} = ${t}, ${body}, url=http://www.gstatic.com/generate_204, interval=300, tolerance=50${t==='fallback'?', timeout=5':''}`);
+    else L.push(`${gr.name} = ${t}, ${body}, url=http://www.gstatic.com/generate_204, interval=3600, tolerance=50${t==='fallback'?', timeout=5':''}`);
   });
   const mainName=g.groups.length?g.groups[0].name:'DIRECT';
   L.push(`🐟 漏网之鱼 = select, ${mainName}, DIRECT, REJECT-DROP`);
   L.push('');
   L.push('[URL Rewrite]'); L.push('');
   L.push('[Header Rewrite]'); L.push('');
-  L.push('[MITM]'); L.push('skip-certificate-check = 1'); L.push('hostname = *.googlevideo.com'); L.push('');
+  // Do not weaken TLS verification or enable MITM by default.
   L.push('[Rule]');
-  L.push('AND,((PROTOCOL,UDP),(DST-PORT,443)),REJECT-NO-DROP');
-  L.push('COUNTRY,US,🇺🇸 美国');
-  L.push('GEOSITE,CATEGORY_ADS_ALL,REJECT-DROP');
-  L.push('GEOSITE,PRIVATE,DIRECT');
-  L.push('GEOSITE,GEOSITE-CN,DIRECT');
-  L.push('GEOIP,CN,DIRECT');
+  if(opt.rule){
+    L.push('AND,((PROTOCOL,UDP),(DST-PORT,443)),REJECT-NO-DROP');
+    if(g.order.includes('🇺🇸 美国')) L.push('COUNTRY,US,🇺🇸 美国');
+    L.push('GEOSITE,CATEGORY_ADS_ALL,REJECT-DROP');
+    L.push('GEOSITE,PRIVATE,DIRECT');
+    L.push('GEOSITE,GEOSITE-CN,DIRECT');
+    L.push('GEOIP,CN,DIRECT');
+  }
   L.push(`FINAL,🐟 漏网之鱼`);
   return L.join('\n')+'\n';
 }
@@ -346,14 +373,14 @@ function node2surge(n){
 /* ================= Quantumult X ================= */
 function buildQX(list,opt){
   opt=opt||{};
-  const g=groupNodes(list,{...opt,groups:opt.groups||'region'});
+  const g=groupNodes(list,opt);
   const L=['[GENERAL]','filter_local = file:///etc/quantumult-x/filter.conf','dns_server = 114.114.114.114','dns_server = 223.5.5.5','fallback_dns_server = 1.1.1.1, 8.8.8.8','dns_exclusion_list = *.cmpassport.com, *.jegotrip.com.cn, *.local','']
     , names=list.map(n=>n.name);
   L.push('[SERVER_REMOTE]'); list.forEach(n=>{const s=node2qx(n); if(s) L.push(s);}); L.push('');
   L.push('[POLICY]');
   expandGroups(list,g).forEach(gr=>{
     const t=gr.type==='url-test'?'url-speed':(gr.type==='fallback'?'fall-speed':'static');
-    L.push(`${gr.name} = ${t}, ${gr.members.join(', ')}, expire-time=600, speed-timeout=5, default-policy=direct`);
+    L.push(`${gr.name} = ${t}, ${gr.members.join(', ')}, expire-time=3600, speed-timeout=5, default-policy=direct`);
   });
   L.push('🐟 漏网之鱼 = static, 🚀 节点选择, direct, reject'); L.push('');
   L.push('[FILTER_LOCAL]');

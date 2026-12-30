@@ -1,211 +1,272 @@
-// Private deployment relay origin; keep this as the single source of truth.
-// Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
-const SELF_HOSTED_RELAY = '';
+// Filled by build.js only for an explicitly configured, same-origin HTTPS deployment.
+const CONFIGURED_RELAY_ORIGIN = /*__RELAY_ORIGIN__*/ "";
+const SELF_HOSTED_RELAY = CONFIGURED_RELAY_ORIGIN && globalThis.location?.origin === CONFIGURED_RELAY_ORIGIN
+  ? CONFIGURED_RELAY_ORIGIN : '';
+const RELAY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const DEFAULT_BROWSER_UA='clash-verge/v1.3.6';
+const PUBLIC_PROXY_MODES=new Set(['auto','allorigins','codetabs','corslol','jina','custom']);
+const SUBSCRIPTION_LIMIT=8*1024*1024;
+const RELAY_SETUP_HINT='此页面未绑定自建 relay；公开版没有托管中转。请按照部署文档配置同源 HTTPS 站点。';
 function dl(blob,name){
   const a=document.createElement('a'); const u=URL.createObjectURL(blob);
   a.href=u; a.download=name; document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(u); a.remove(); },800);
 }
 function $(id){ return document.getElementById(id); }
-const ONLINE_HEARTBEAT_MS=30000;
-const ONLINE_REQUEST_TIMEOUT_MS=5000;
-let onlineVisitorId='';
-let lastOnlineHeartbeat=0;
-function getOnlineVisitorId(){
-  if(onlineVisitorId)return onlineVisitorId;
-  const key='subconv-online-visitor-v1';
-  try{onlineVisitorId=localStorage.getItem(key)||'';}catch(_e){}
-  if(!/^[A-Za-z0-9_-]{16,64}$/.test(onlineVisitorId)){
-    const bytes=new Uint8Array(18);
-    if(globalThis.crypto?.getRandomValues)crypto.getRandomValues(bytes);
-    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
-    onlineVisitorId='v_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-    try{localStorage.setItem(key,onlineVisitorId);}catch(_e){}
-  }
-  return onlineVisitorId;
-}
-async function sendOnlineHeartbeat(){
-  const status=$('online-status'); if(!status)return;
-  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),ONLINE_REQUEST_TIMEOUT_MS);
-  try{
-    const r=await fetch('/online/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:getOnlineVisitorId()}),cache:'no-store',credentials:'same-origin',signal:ctrl.signal});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    const data=await r.json(); if(!Number.isInteger(data.online)||data.online<0)throw Error('invalid response');
-    status.classList.remove('unavailable');
-    status.innerHTML='👥 <span><strong>'+data.online+'</strong> 人在线</span>';
-    lastOnlineHeartbeat=Date.now();
-  }catch(_e){
-    status.classList.add('unavailable');
-    status.innerHTML='👥 <span>在线人数暂不可用</span>';
-  }finally{clearTimeout(timer);}
-}
-function startOnlinePresence(){
-  const cluster=$('online-status')?.closest('.status-cluster');
-  if(!/^https?:$/.test(location.protocol))return;
-  if(cluster)cluster.hidden=false;
-  sendOnlineHeartbeat();
-  setInterval(sendOnlineHeartbeat,ONLINE_HEARTBEAT_MS);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastOnlineHeartbeat>5000)sendOnlineHeartbeat();});
-  window.addEventListener('online',sendOnlineHeartbeat);
-}
 let SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
 function humanBytes(n){ if(n==null) return '未知'; const u=['B','KB','MB','GB','TB']; let x=Number(n)||0,i=0; while(x>=1024&&i<4){x/=1024;i++;} return (i?x.toFixed(2):Math.round(x))+' '+u[i]; }
 function renderMeta(){
   const m=SUB_META, has=m.upload||m.download||m.total||m.expire;
-  $('c-meta').style.display='block'; $('meta-source').textContent=has?'（响应头）':'（未提供流量信息）';
-  $('meta-stats').innerHTML=has ? `<span>上传 <b>${humanBytes(m.upload)}</b></span><span>下载 <b>${humanBytes(m.download)}</b></span><span>已用 <b>${humanBytes(m.used)}</b></span><span>剩余 <b>${humanBytes(m.remaining)}</b></span><span>到期 <b>${m.expire?new Date(m.expire*1000).toLocaleString():'未知'}</b></span>` : '<span>服务器未暴露 Subscription-Userinfo，节点转换仍可继续</span>';
+  $('c-meta').style.display='block'; $('meta-source').textContent=has?'（订阅提供的信息）':'（未提供流量信息）';
+  $('meta-stats').innerHTML=has ? `<span>上传 <b>${humanBytes(m.upload)}</b></span><span>下载 <b>${humanBytes(m.download)}</b></span><span>已用 <b>${humanBytes(m.used)}</b></span><span>剩余 <b>${humanBytes(m.remaining)}</b></span><span>到期 <b>${m.expire?new Date(m.expire*1000).toLocaleString():'未知'}</b></span>` : '<span>没有可用的订阅流量信息；仍可转换节点。</span>';
 }
 function parseUserinfo(v){
   const m={source:'Subscription-Userinfo',upload:0,download:0,total:0,expire:null};
-  String(v||'').split(/[;,&]/).forEach(p=>{const a=p.trim().split('='); if(a.length<2)return; const k=a[0].trim().toLowerCase().replace(/-/g,'_'), n=Number(a[1]); if(k==='expire')m.expire=n; else if(['upload','download','total'].includes(k))m[k]=n;});
+  String(v||'').split(/[;,&]/).forEach(p=>{
+    const [key,value]=p.trim().split('=');
+    const k=key.trim().toLowerCase().replace(/-/g,'_'), n=Number(value);
+    if(Number.isFinite(n)&&n>=0&&['expire','upload','download','total'].includes(k))m[k]=n;
+  });
   m.used=m.upload+m.download; m.remaining=m.total?Math.max(0,m.total-m.used):null; return m;
 }
-async function fetchText(url){
-  const mode=$('i-fetch').value, proxy=$('i-proxy').value.trim(), encoded=encodeURIComponent(url), ua=encodeURIComponent($('i-ua')?.value||'clash-verge/v1.3.6');
-  const candidates={
-    personal:SELF_HOSTED_RELAY?[SELF_HOSTED_RELAY+'/my-fetch?url='+encoded+'&ua='+ua]:[],
-    direct:[url],
-    allorigins:['https://api.allorigins.win/raw?url='+encoded],
-    codetabs:['https://api.codetabs.com/v1/proxy?quest='+encoded],
-    corslol:['https://api.cors.lol/?url='+encoded],
-    jina:['https://r.jina.ai/http://'+url.replace(/^https?:\/\//,'')],
-  };
-  let list;
-  if(mode==='custom'){
-    if(!proxy) throw Error('请输入自定义代理地址');
-    list=[proxy.replaceAll('{url}',encoded).replaceAll('{ua}',ua)];
-  } else if(mode==='auto'){
-    list=[].concat(candidates.direct,candidates.allorigins,candidates.codetabs,candidates.corslol,candidates.jina);
-  } else list=candidates[mode]||candidates.direct;
+function subscriptionUrl(text){
+  let u;
+  try{u=new URL(String(text||'').trim());}catch(_e){throw Error('请输入有效的 HTTP(S) 订阅链接。');}
+  if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error('订阅链接必须是 HTTP(S)，且不能包含内嵌用户名或密码。');
+  return u;
+}
+function confirmPublicProxyMode(mode){
+  if(!PUBLIC_PROXY_MODES.has(mode))return true;
+  return typeof window.confirm==='function'&&window.confirm(
+    '所选第三方代理将收到完整订阅链接，其中可能包含可访问你账户的凭据；它也可能保留该链接。\n\n只在信任该服务时继续。建议优先直连、用文件/粘贴，或使用自己的 relay。'
+  );
+}
+function relayFetch(path,{body,signal}={}){
+  if(!SELF_HOSTED_RELAY)throw Error(RELAY_SETUP_HINT);
+  const options={cache:'no-store',credentials:'same-origin',mode:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal};
+  if(body!==undefined)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return fetch(SELF_HOSTED_RELAY+path,options);
+}
+async function readSubscriptionBody(res){
+  if(Number(res.headers?.get('content-length'))>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+  if(!res.body?.getReader){
+    const text=await res.text();
+    if(new TextEncoder().encode(text).length>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+    return text;
+  }
+  const reader=res.body.getReader(), decoder=new TextDecoder(), parts=[];
+  let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>SUBSCRIPTION_LIMIT){await reader.cancel();throw Error('订阅大小超过 8 MiB。');}
+      parts.push(decoder.decode(value,{stream:true}));
+    }
+    return parts.join('')+decoder.decode();
+  }finally{reader.releaseLock();}
+}
+async function fetchRawSingleSource(rawUrl,uaStr,revision,mode){
+  const url=subscriptionUrl(rawUrl).href, encoded=encodeURIComponent(url), ua=uaStr||DEFAULT_BROWSER_UA;
+  const thirdParty={allorigins:'https://api.allorigins.win/raw?url='+encoded,codetabs:'https://api.codetabs.com/v1/proxy?quest='+encoded,corslol:'https://api.cors.lol/?url='+encoded,jina:'https://r.jina.ai/'+url};
+  let endpoints;
+  if(mode==='personal'){
+    if(!SELF_HOSTED_RELAY)throw Error(RELAY_SETUP_HINT);
+    endpoints=[null];
+  }else if(mode==='auto'){
+    endpoints=[url,...Object.values(thirdParty)];
+  }else if(mode==='custom'){
+    const template=$('i-proxy').value.trim();
+    if(!template.includes('{url}'))throw Error('自定义代理必须使用 {url} 占位符。');
+    const endpoint=subscriptionUrl(template.replaceAll('{url}',encoded).replaceAll('{ua}',encodeURIComponent(ua)));
+    if(endpoint.protocol!=='https:')throw Error('自定义代理必须使用 HTTPS。');
+    endpoints=[endpoint.href];
+  }else if(Object.hasOwn(thirdParty,mode))endpoints=[thirdParty[mode]];
+  else endpoints=[url];
   let last;
-  for(const u of list){
+  for(const endpoint of endpoints){
+    if(revision!==urlInputRevision)return null;
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),mode==='personal'?45000:20000);
     try{
-      const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),20000);
-      const r=await fetch(u,{signal:ctrl.signal}); clearTimeout(timer);
-      if(!r.ok) throw Error('HTTP '+r.status);
-      const h=r.headers.get('subscription-userinfo');
-      const text=await r.text();
-      const parsed=loadContent(text);
-      if(!parsed.n) throw Error(parsed.warn||'响应内容无法解析为节点');
-      if(h) SUB_META=parseUserinfo(h);
-      return text;
-    }catch(e){ last=e.name==='AbortError'?Error('请求超时'):e; }
+      const r=endpoint===null?await relayFetch('/my-fetch',{body:{url,ua},signal:ctrl.signal})
+        :await fetch(endpoint,{signal:ctrl.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+      if(!r.ok)throw Error(r.status===401&&endpoint===null?'请先通过自建站的访问验证。':'HTTP '+r.status);
+      const text=await readSubscriptionBody(r);
+      if(revision!==urlInputRevision)return null;
+      const parsed=parseSubscriptionText(text);
+      if(!parsed.nodes.length)throw Error(parsed.warn||'响应内容无法解析为节点');
+      const header=r.headers?.get('subscription-userinfo');
+      return {text,meta:header?parseUserinfo(header):null};
+    }catch(e){last=e.name==='AbortError'?Error('请求超时'):e;}
+    finally{clearTimeout(timer);}
   }
   throw last||Error('无法抓取订阅');
 }
-async function createRelay(btn){
-  const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
-  if(!url){$('msg').className='msg warn';$('msg').textContent='请先输入订阅 URL';return;}
-  if(!SELF_HOSTED_RELAY){$('msg').className='msg warn';$('msg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
-  const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
-  try{const r=await fetch(SELF_HOSTED_RELAY+'/my-create?url='+encodeURIComponent(url)+'&ua='+ua+'&tag='+tag);if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');$('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';$('msg').className='msg ok';$('msg').textContent='新的订阅链接已创建，客户端刷新该链接时会按当前标注模式改写节点名';}
-  catch(e){$('msg').className='msg err';$('msg').textContent='创建订阅链接失败：'+e.message;}
-  finally{btn.disabled=false;btn.textContent=old;}
+function setRelayFeedback(kind,text){
+  const el=$('relay-feedback');
+  if(!el)return;
+  el.hidden=!text; el.className='relay-feedback '+(kind||'notice'); el.textContent=text||'';
 }
-async function createFilteredRelay(btn){
-  const feedback=$('filtered-relay-feedback');
-  const announce=(kind,text)=>{if(feedback){feedback.hidden=false;feedback.className='relay-feedback '+kind;feedback.textContent=text;}};
-  const url=$('i-url').value.trim();
-  if(!url){announce('notice','还不能创建：请先在第①步填写订阅 URL。');return;}
-  if(!SELF_HOSTED_RELAY){announce('notice','此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。');return;}
-  if(!Array.isArray(MASTER)||!MASTER.length){announce('notice','还不能创建：请先解析订阅，等节点列表出现后再设置筛选。');return;}
-  const hidden=[];
-  for(const n of MASTER){
-    if(!FILTER.hidden[nodeKey(n)])continue;
-    hidden.push({protocol:String(n.protocol||''),server:String(n.server||''),port:String(n.port||''),name:String(n._orig||n.name||'')});
-  }
-  const filters={kw:String(FILTER.kw||''),drop_dup:!!FILTER.dropDup,hidden};
-  const filterJson=JSON.stringify(filters);
-  if(filterJson.length>6000){announce('notice','筛选规则太多：请减少手动删除项，优先改用关键词或复用去重。');return;}
-  if(!filters.kw.trim()&&!filters.drop_dup&&!hidden.length){announce('notice','还没有设置删减条件：请先填写关键词/协议/端口规则、开启复用去重，或手动删除至少一个节点。');return;}
-  if(hidden.length>300){announce('notice','手动删除项超过 300 个：请改用关键词或复用去重规则。');return;}
-  const q=new URLSearchParams({url,ua:$('i-ua').value||'clash-verge/v1.3.6',tag:(NAMETAG&&NAMETAG.mode)||'off',filters:filterJson});
-  if(q.toString().length>7000){announce('notice','创建请求太长：请减少手动删除项或缩短筛选词。');return;}
-  const old=btn.textContent;btn.disabled=true;btn.textContent='创建中…';
-  announce('pending','正在联系中转服务器创建链接，请稍候…');
+async function relayJson(path,body){
+  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),30000);
   try{
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
-    let r;try{r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q.toString(),{signal:ctrl.signal,cache:'no-store'});}finally{clearTimeout(timer);}
-    if(!r.ok){let msg='HTTP '+r.status;try{const d=await r.json();if(d.error)msg=d.error;}catch(_e){}throw Error(msg);}
-    const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');
-    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';
-    announce('success','✅ 创建成功！已保存当前筛选规则。下面的链接每次被客户端刷新时都会重新抓取并筛选最新订阅。');
-    $('relay-result').scrollIntoView({behavior:'smooth',block:'nearest'});
-  }catch(e){
-    const reason=e.name==='AbortError'?'请求超时（30 秒）；请检查网络后重试。':e.message;
-    announce('error','❌ 创建失败：'+reason+'（没有生成可用链接）');
-  }finally{btn.disabled=false;btn.textContent=old;}
+    const r=await relayFetch(path,{body,signal:ctrl.signal});
+    if(r.status===401)throw Error('请先通过自建站的访问验证。');
+    if(r.status===404){const e=Error('没有找到中转链接或端点。');e.status=404;throw e;}
+    if(!r.headers?.get('content-type')?.toLowerCase().startsWith('application/json'))throw Error('服务未返回 JSON，请检查自建站路由（HTTP '+r.status+'）。');
+    const data=await r.json();
+    if(!r.ok)throw Error(typeof data?.error==='string'?data.error:'HTTP '+r.status);
+    return data;
+  }catch(e){if(e.name==='AbortError')throw Error('请求超时，请检查自建中转。');throw e;}
+  finally{clearTimeout(timer);}
 }
-function copyRelay(){const v=$('relay-url').value;if(v)copyText(v);}
-async function createConvertedRelay(btn){
-  const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
-  const selected=[...document.querySelectorAll('#fmts .choice.on')].map(x=>x.dataset.f).filter(x=>['clash','singbox','v2ray'].includes(x));
-  if(!url){$('gmsg').className='msg warn';$('gmsg').textContent='请先在 URL 输入页填写订阅地址';return;}
-  if(!SELF_HOSTED_RELAY){$('gmsg').className='msg warn';$('gmsg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
-  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
-  const options={}; document.querySelectorAll('#opts .choice.on').forEach(x=>options[x.dataset.o]=true);
-  const target=selected[0]==='v2ray'?'uri':selected[0]; const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
-  try{
-    const q='url='+encodeURIComponent(url)+'&ua='+ua+'&tag='+tag+'&target='+encodeURIComponent(target)+'&options='+encodeURIComponent(JSON.stringify(options));
-    const r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q); if(!r.ok)throw Error('HTTP '+r.status);
-    const d=await r.json(); if(!d.id)throw Error('服务器未返回链接 ID');
-    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id; $('relay-result').style.display='block';
-    $('gmsg').className='msg ok'; $('gmsg').textContent='转换订阅已创建，客户端刷新时会重新抓取并转换';
-  }catch(e){$('gmsg').className='msg err';$('gmsg').textContent='创建转换订阅失败：'+e.message;}
-  finally{btn.disabled=false;btn.textContent=old;}
+function showRelayResult(url){
+  $('relay-url').value=url;
+  $('relay-result').hidden=false;
+  $('relay-qr').innerHTML=''; $('relay-qr').style.display='none'; $('relay-qr-down').style.display='none';
+  $('relay-result').scrollIntoView?.({behavior:'smooth',block:'nearest'});
+}
+function copyRelay(){
+  const url=$('relay-url').value;
+  if(url)copyText(url,ok=>setRelayFeedback(ok?'success':'notice',ok?'已复制订阅链接。':'复制失败，请从上方输入框手动复制。'));
 }
 function showNodes(){
   $('c-nodes').style.display='block';
-  const rm=(typeof FILTER_APPLIED!=='undefined'&&FILTER_APPLIED.removed)?FILTER_APPLIED.removed.length:0;
-  $('cnt').textContent=NODES.length+' 个节点'+(rm?('（已删 '+rm+'）'):'');
+  const rm=FILTER_APPLIED.removed?.length||0;
+  $('cnt').textContent=NODES.length+' 个节点'+(rm?'（已删 '+rm+'）':'');
   $('nodes').innerHTML=NODES.map((n,i)=>`<div class="node"><div class="node-row"><div><b>${esc(n.name)}</b><small>${esc(n._orig&&n._orig!==n.name?n._orig+' · ':'')}${esc(n.protocol)} · ${esc(n.server)}:${esc(n.port)}</small></div><button type="button" class="node-x" title="删除此节点" onclick="toggleNodeHidden(${i})">✕</button></div></div>`).join('');
-  const cf=$('c-filter'); if(cf) cf.style.display=(typeof MASTER!=='undefined'&&MASTER.length)?'block':'none';
-  if(typeof renderFilterPanels==='function') renderFilterPanels();
+  $('c-filter').style.display=MASTER.length?'block':'none';
+  renderFilterPanels();
 }
 let urlInputRevision=0;
 function resetUrlResults(){
+  LAST_PARSED_RELAY_SCOPE='';
   urlInputRevision++;
-  NODES.length=0;
-  if(typeof MASTER!=='undefined') MASTER.length=0;
-  if(typeof FILTER_APPLIED!=='undefined') FILTER_APPLIED={kept:[],removed:[],groups:[]};
-  const _cf=$('c-filter'); if(_cf) _cf.style.display='none';
+  if(typeof clearFilterDebounce==='function')clearFilterDebounce();
+  NODES.length=0; MASTER.length=0;
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
   SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
-  $('c-nodes').style.display='none'; $('c-meta').style.display='none';
-  $('nodes').innerHTML=''; $('cnt').textContent=''; $('msg').textContent=''; $('msg').className='msg';
-  $('outputs').innerHTML=''; $('empty-out').style.display='block'; $('gmsg').textContent=''; $('gmsg').className='msg';
+  for(const id of ['c-filter','c-nodes','c-meta'])$(id).style.display='none';
+  for(const id of ['nodes','cnt','msg','outputs','gmsg'])$(id).textContent='';
+  $('msg').className=$('gmsg').className='msg'; $('empty-out').style.display='block';
+  if(!ACTIVE_RELAY_EDIT){$('relay-result').hidden=true;$('relay-url').value='';setRelayFeedback('','');}
+  updateMergeBadge();
 }
 async function run(){
-  const revision=urlInputRevision, inputUrl=$('i-url').value.trim(), tab=document.querySelector('.tab.on')?.dataset.t;
-  $('loading').style.display='block'; $('msg').textContent=''; SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null};
-  try{let text='';
-    if(tab==='url') text=await fetchText(inputUrl);
-    else if(tab==='file'){const f=$('i-file').files[0]; if(!f)throw Error('请选择文件'); text=await f.text();}
-    else text=$('i-text').value;
-    if(tab==='url' && revision!==urlInputRevision) return;
-    const r=loadContent(text); if(!r.n)throw Error(r.warn||'无法解析订阅');
-    $('msg').textContent=`${r.format}，母本 ${r.master||r.n} 个节点`+(r.removed?`；已按记录删除 ${r.removed} 个，生效 ${r.n} 个`:(r.restored?'；沿用上次删减规则':'，解析到 '+r.n+' 个节点'));
+  if($('btn-run').disabled)return;
+  const revision=++urlInputRevision, tab=currentTab();
+  $('btn-run').disabled=true; $('loading').style.display='block'; $('msg').textContent='';
+  SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
+  try{
+    let r;
+    if(tab==='url'){
+      const sources=getActiveSources(), mode=$('i-fetch').value;
+      if(!sources.length)throw Error('请输入订阅 URL');
+      if(!confirmPublicProxyMode(mode))throw Error('已取消；订阅链接未发送。');
+      if(sources.length>=2){
+        const merged=await fetchMergedSubscriptions(sources,revision,mode);
+        if(!merged||revision!==urlInputRevision)return;
+        r=merged.parsed;
+      }else{
+        const one=await fetchRawSingleSource(sources[0].url,sources[0].ua,revision,mode);
+        if(!one||revision!==urlInputRevision)return;
+        if(one.meta)SUB_META=one.meta;
+        r=loadContent(one.text);
+      }
+    }else{
+      let text;
+      if(tab==='file'){
+        const file=$('i-file').files[0];
+        if(!file)throw Error('请选择文件');
+        if(file.size>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+        text=await file.text();
+      }else text=$('i-text').value;
+      if(revision!==urlInputRevision)return;
+      if(text.length>SUBSCRIPTION_LIMIT||new TextEncoder().encode(text).length>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+      r=loadContent(text);
+    }
+    if(!r.n&&!r.master)throw Error(r.warn||'无法解析订阅');
+    LAST_PARSED_RELAY_SCOPE=relayParseScope();
+    restoreRelayFilterSnapshot();
+    r.n=NODES.length;
+    const failed=r.failedSources||[];
+    $('msg').className='msg '+(failed.length||!r.n?'warn':'ok');
+    $('msg').textContent=`${r.format}，母本 ${r.master||r.n} 个节点；生效 ${r.n} 个`+(failed.length?'；'+failed.length+' 个订阅源失败（'+failed.map(s=>s.label).slice(0,3).join('、')+'）':'');
     showNodes(); renderMeta();
-  }catch(e){if(!(tab==='url' && revision!==urlInputRevision)){$('msg').textContent='错误：'+e.message; $('c-nodes').style.display='none';}} finally{$('loading').style.display='none';}
+  }catch(e){if(revision===urlInputRevision){
+    $('msg').className='msg err'; $('msg').textContent='错误：'+e.message;
+  }}finally{$('btn-run').disabled=false;$('loading').style.display='none';}
 }
-const GENERATED={}; let genSeq=0;
-function copyText(text){ navigator.clipboard?.writeText(text).then(()=>{ $('gmsg').className='msg ok'; $('gmsg').textContent='已复制到剪贴板'; }).catch(()=>{ $('gmsg').className='msg warn'; $('gmsg').textContent='复制失败，请使用预览框手动复制'; }); }
+function copyText(text,onResult){
+  const done=ok=>{
+    if(typeof onResult==='function')return onResult(ok);
+    const g=$('gmsg'); g.className=ok?'msg ok':'msg warn';
+    g.textContent=ok?'已复制到剪贴板':'复制失败，请从预览框手动复制';
+  };
+  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>done(true),()=>done(false));return;}
+  const ta=document.createElement('textarea'); ta.value=String(text); ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta);
+  try{ta.select();done(Boolean(document.execCommand('copy')));}catch(_e){done(false);}finally{ta.remove();}
+}
 function addResult(out,label,name,type,data){
   const card=document.createElement('div'); card.className='result-card';
   const head=document.createElement('div'); head.className='result-head'; head.innerHTML='<span><b>'+label+'</b><small> · '+name+' · '+new Blob([data]).size+' B</small></span>';
   const actions=document.createElement('div'); actions.className='result-actions';
   const pre=document.createElement('pre'); pre.className='preview'; pre.textContent=data;
-  [['⬇️ 下载',()=>dl(new Blob([data],{type}),name)],['📋 复制',()=>copyText(data)],['👁️ 预览',()=>pre.classList.toggle('show')]].forEach(([text,fn])=>{const b=document.createElement('button');b.className='btn btn-line mini';b.textContent=text;b.onclick=fn;actions.appendChild(b);});
+  [['⬇️ 下载',()=>dl(new Blob([data],{type}),name)],['📋 复制',()=>copyText(data)],['👁️ 预览',()=>pre.classList.toggle('show')]].forEach(([text,fn])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-line mini';b.textContent=text;b.onclick=fn;actions.appendChild(b);});
   card.append(head,actions,pre); out.appendChild(card);
 }
 function gen(){
-  const gmsg=$('gmsg'); if(!NODES.length){gmsg.className='msg err';gmsg.textContent='请先解析订阅';return;}
+  const gmsg=$('gmsg'); if(!NODES.length){gmsg.className='msg err';gmsg.textContent='请先解析订阅并至少保留一个节点';return;}
   const selected=[...document.querySelectorAll('#fmts .choice.on')]; if(!selected.length){gmsg.className='msg warn';gmsg.textContent='请至少选择一种输出格式';return;}
-  const opt={}; document.querySelectorAll('#opts .choice.on').forEach(x=>opt[x.dataset.o]=true); const out=$('outputs'); out.innerHTML='';
+  const opt={}; document.querySelectorAll('#opts .choice.on').forEach(x=>opt[x.dataset.o]=true); const out=$('outputs'); out.textContent='';
   const defs={clash:['Clash Meta','config.yaml','text/yaml'],singbox:['sing-box','config.json','application/json'],v2ray:['v2ray 订阅','v2ray.txt','text/plain'],surfboard:['Surge','surge.conf','text/plain'],qx:['Quantumult X','quantumult-x.conf','text/plain']};
   selected.forEach(x=>{const f=x.dataset.f,d=defs[f];let data=f==='clash'?buildClash(NODES,opt):f==='singbox'?buildSing(NODES,opt):f==='v2ray'?b64e(buildV2Ray(NODES,opt)):f==='surfboard'?buildSurge(NODES,opt):buildQX(NODES,opt);if(f==='clash'&&(SUB_META.upload||SUB_META.download||SUB_META.total||SUB_META.expire))data='# Subscription-Userinfo: upload='+SUB_META.upload+'; download='+SUB_META.download+'; total='+SUB_META.total+'; expire='+(SUB_META.expire||0)+'\n'+data;addResult(out,d[0],d[1],d[2],data);});
-  addResult(out,'订阅信息','subscription-meta.json','application/json',JSON.stringify({...SUB_META,node_count:NODES.length},null,2)); $('empty-out').style.display='none';gmsg.className='msg ok';gmsg.textContent='已生成 '+selected.length+' 个配置，可下载、复制或预览';$('result-card').scrollIntoView({behavior:'smooth',block:'start'});
+  addResult(out,'订阅信息','subscription-meta.json','application/json',JSON.stringify({...SUB_META,node_count:NODES.length},null,2));
+  $('empty-out').style.display='none';gmsg.className='msg ok';gmsg.textContent='已生成 '+selected.length+' 个配置，可下载、复制或预览';$('result-card').scrollIntoView?.({behavior:'smooth',block:'start'});
 }
-/* ================= 演示数据 ================= */
-function loadDemo(){ const uris=['vless://11111111-2222-3333-4444-555555555555@hk01.example.com:54183?encryption=none&security=reality&type=tcp&sni=demo.example.com&pbk=wfREB0000000000000000000000000000000000000000000000&sid=9480bd1f859c1e#HK01-Demo','vmess://'+b64e(JSON.stringify({v:'2',ps:'US01-WS-Demo',add:'us.example.com',port:'443',id:'b2c3d4e5-f6a7-8901-bcde-f12345678901',net:'ws',path:'/vmess',tls:'tls'}))]; switchTab('text'); $('i-text').value=uris.join('\n'); run(); }
-function switchTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));$('p-'+t).classList.add('on');}
-window.addEventListener('DOMContentLoaded',()=>{startOnlinePresence();document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));document.querySelectorAll('.choice').forEach(x=>x.onclick=()=>{if(x.dataset.nt){document.querySelectorAll('#nametag-mode .choice').forEach(y=>{const on=y===x;y.classList.toggle('on',on);y.setAttribute('aria-pressed',String(on));});NAMETAG.mode=x.dataset.nt;NAMETAG.markDup=x.dataset.nt!=='off';refreshNameTags();return;}if(x.dataset.fd){toggleDupDrop();return;}const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));});$('i-url').addEventListener('input',resetUrlResults);$('i-fetch').onchange=()=>{const custom=$('i-fetch').value==='custom';$('i-proxy').style.display=custom?'block':'none';$('custom-hint').style.display=custom?'block':'none';$('ua-hint').textContent=custom?'自定义代理 URL 支持 {url}（订阅地址）和 {ua}（所选客户端 UA）两个占位符；代理服务需负责转发 UA。':'我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可切换 Clash Meta、Clash Verge、v2rayN 或 sing-box 后重试。';};const u=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');if(u){switchTab('url');$('i-url').value=u;}});
+function loadDemo(){
+  switchTab('text');
+  $('i-text').value='trojan://synthetic-demo@hk01.example.com:443#HK-Demo\nss://'+b64e('aes-128-gcm:synthetic-demo')+'@us.example.com:443#US-Demo';
+  run();
+}
+function switchTab(t){
+  if(currentTab()!==t)resetUrlResults();
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));
+  document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on')); $('p-'+t).classList.add('on');
+}
+function applyNameTagSelection(mode,refresh=true){
+  NAMETAG.mode=['off','host','ip','port'].includes(mode)?mode:'off'; NAMETAG.markDup=NAMETAG.mode!=='off';
+  document.querySelectorAll('#nametag-mode .choice').forEach(btn=>{
+    const on=btn.dataset.nt===NAMETAG.mode; btn.classList.toggle('on',on); btn.setAttribute('aria-pressed',String(on));
+  });
+  if(refresh)refreshNameTags();
+}
+window.addEventListener('DOMContentLoaded',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));
+  document.querySelectorAll('.choice').forEach(x=>{
+    if(x.id==='merge-prefix-toggle')return;
+    x.onclick=()=>{
+      if(x.dataset.nt){applyNameTagSelection(x.dataset.nt);return;}
+      if(x.dataset.fd){toggleDupDrop();return;}
+      const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));
+    };
+  });
+  for(const id of ['i-url','i-url-name','i-text'])$(id).addEventListener('input',resetUrlResults);
+  for(const id of ['i-ua','i-file'])$(id).addEventListener('change',resetUrlResults);
+  $('i-proxy').addEventListener('input',resetUrlResults);
+  $('i-fetch').onchange=()=>{
+    const mode=$('i-fetch').value, custom=mode==='custom';
+    $('i-proxy').style.display=$('custom-hint').style.display=custom?'block':'none';
+    $('ua-hint').textContent=mode==='personal'?'仅自建服务器会转发这里选定的 UA。':'直连使用浏览器自身的 UA；第三方代理是否转发 UA 由其实现决定。';
+    resetUrlResults();
+  };
+  $('i-fetch').querySelector('option[value="personal"]').disabled=!SELF_HOSTED_RELAY;
+  $('public-relay-controls').hidden=!SELF_HOSTED_RELAY;
+  $('relay-setup').hidden=!!SELF_HOSTED_RELAY;
+  $('btn-converted-relay').disabled=!SELF_HOSTED_RELAY;
+  renderMergeSources(); renderRelayHistory(); publicRenderEdit();
+  const url=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');
+  if(url&&url.length<=4096){try{$('i-url').value=subscriptionUrl(url).href;}catch(_e){}}
+});

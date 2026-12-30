@@ -4,14 +4,17 @@
 
 ## 开发环境
 
-- Node.js 18+（用于构建和 JavaScript 测试）
-- Python 3.7+
-- PyYAML（CLI 和后端测试需要）
+- Node.js 20+，Python 3.9+（建议使用 3.11 及以上版本），在虚拟环境中安装测试依赖。
+- 未设置 `SUBCONV_RELAY_ORIGIN` 时才是通用公开构建。不要提交绑定个人域名的产物。
 
 ```sh
+python3 -m pip install 'PyYAML>=6,<7' 'Flask>=3,<4'
+unset SUBCONV_RELAY_ORIGIN
 node build.js
-node test-js.js
-python3 -m py_compile converter.py fetch_proxy_v2.py webui.py
+node --check app.js
+node test-js.js   # 末尾自动运行 test-ui.js，也可单独运行后者
+python3 -m unittest discover -v
+sh test.sh
 ```
 
 提交前请确保测试通过，并确认构建产物 `index.html` 已同步更新。

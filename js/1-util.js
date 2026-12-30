@@ -9,7 +9,7 @@ function b64d(s){
 function b64e(s){ try{ return btoa(unescape(encodeURIComponent(s))); }catch(e){ return btoa(s); } }
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function qs2obj(q){
-  const o={};
+  const o=Object.create(null);
   String(q||'').split('&').forEach(p=>{ if(!p) return;
     const i=p.indexOf('=');
     const k=decodeURIComponent(i<0?p:p.slice(0,i));
@@ -60,7 +60,7 @@ function parseYAML(text){
     if(!s.trim()) return;
     lines.push({ind:s.length-s.trimStart().length, txt:s.trim()});
   });
-  if(!lines.length) return {};
+  if(!lines.length) return Object.create(null);
   let i=0;
 
   function parseScalar(s){
@@ -85,9 +85,9 @@ function parseYAML(text){
       while(p<s.length){ a.push(value()); ws();
         if(s[p]===','){ p++; continue; } if(s[p]===']'){ p++; break; } break; }
       return a; }
-    function obj(){ p++; const o={}; ws(); if(s[p]==='}'){ p++; return o; }
+    function obj(){ p++; const o=Object.create(null); ws(); if(s[p]==='}'){ p++; return o; }
       while(p<s.length){ ws(); const k=fkey(); ws();
-        if(s[p]===':'){ p++; o[k]=value(); } else o[k]=null;
+        if(s[p]===':'){ p++; Object.defineProperty(o,k,{value:value(),writable:true,enumerable:true,configurable:true}); } else Object.defineProperty(o,k,{value:null,writable:true,enumerable:true,configurable:true});
         ws(); if(s[p]===','){ p++; continue; } if(s[p]==='}'){ p++; break; } break; }
       return o; }
     function fkey(){ ws();
@@ -121,7 +121,7 @@ function parseYAML(text){
       if(rest===''){ if(i<lines.length&&lines[i].ind>ind) a.push(parseNode(lines[i].ind)); else a.push(null); }
       else if(/^[{[]/.test(rest)) a.push(parseFlow(rest));
       else{ const ent=splitKey(rest);
-        if(ent){ const o={}; collectMap(o,ent,ci);
+        if(ent){ const o=Object.create(null); collectMap(o,ent,ci);
           // 同一序列项的后续兄弟键（缩进等于 ci）
           while(i<lines.length&&lines[i].ind===ci&&!/^-(\s|$)/.test(lines[i].txt)){
             const e2=splitKey(lines[i].txt); i++;
@@ -134,7 +134,7 @@ function parseYAML(text){
     return a;
   }
   function parseMap(ind){
-    const o={};
+    const o=Object.create(null);
     while(i<lines.length && lines[i].ind===ind && !/^-(\s|$)/.test(lines[i].txt)){
       const ent=splitKey(lines[i].txt); i++;
       if(!ent) continue;
@@ -144,10 +144,10 @@ function parseYAML(text){
   }
   function collectMap(o,ent,ind){
     const v=ent.v;
-    if(v!=='' && v!==undefined && v!==null){ o[ent.k]=/^[{[]/.test(trimStr(v))?parseFlow(trimStr(v)):parseScalar(v); return; }
-    if(i<lines.length && lines[i].ind>ind){ o[ent.k]=parseNode(lines[i].ind); return; }
-    if(i<lines.length && lines[i].ind===ind && /^-(\s|$)/.test(lines[i].txt)){ o[ent.k]=parseSeq(ind); return; }
-    o[ent.k]=null;
+    if(v!=='' && v!==undefined && v!==null){ Object.defineProperty(o,ent.k,{value:/^[{[]/.test(trimStr(v))?parseFlow(trimStr(v)):parseScalar(v),writable:true,enumerable:true,configurable:true}); return; }
+    if(i<lines.length && lines[i].ind>ind){ Object.defineProperty(o,ent.k,{value:parseNode(lines[i].ind),writable:true,enumerable:true,configurable:true}); return; }
+    if(i<lines.length && lines[i].ind===ind && /^-(\s|$)/.test(lines[i].txt)){ Object.defineProperty(o,ent.k,{value:parseSeq(ind),writable:true,enumerable:true,configurable:true}); return; }
+    Object.defineProperty(o,ent.k,{value:null,writable:true,enumerable:true,configurable:true});
   }
   return parseNode(lines[0].ind);
 }
@@ -190,13 +190,13 @@ function dumpYAML(o){ return yamlLines(o,0).join('\n')+'\n'; }
 function clean(o){
   if(Array.isArray(o)) return o.map(clean).filter(v=>v!==null);
   if(o&&typeof o==='object'){
-    const r={};
+    const r=Object.create(null);
     for(const [k,v] of Object.entries(o)){
       if(v===null||v===undefined||v==='') continue;
       if(Array.isArray(v)&&!v.length) continue;
       const c=clean(v);
       if(c&&typeof c==='object'&&!Array.isArray(c)&&!Object.keys(c).length) continue;
-      r[k]=c;
+      Object.defineProperty(r,k,{value:c,writable:true,enumerable:true,configurable:true});
     }
     return r;
   }

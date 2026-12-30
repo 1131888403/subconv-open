@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SubConv · 订阅转换工具</title>
+<title>SubConv v2.0.0 · 订阅转换工具</title>
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="SubConv 2.0.0：开源、本地优先的代理订阅转换工具。支持多协议、节点筛选、精确去重和可选的自建安全中转。公开版不提供托管中转服务。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
@@ -150,13 +152,16 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 /* Step layout */
 .step-badge{display:inline-block;background:#00d9ff;color:#04121a;border-radius:999px;padding:1px 10px;font-size:11px;font-weight:700;margin-right:6px;line-height:2}
 .step-desc{color:#7d879c;font-size:13px;margin:-8px 0 14px;line-height:1.6}
-.relay-notice{margin:12px 0 0;padding:11px 14px;border:1px solid rgba(255,190,60,.3);border-radius:7px;background:rgba(255,190,60,.06);font-size:12px;line-height:1.65;color:#e4d2a8}
+.relay-status-box{margin-top:12px;padding:11px 14px;border:1px solid rgba(103,232,249,.2);border-radius:8px;background:rgba(2,6,23,.3);font-size:12px;line-height:1.65;color:#a9bdcf}
+.relay-status-box input{width:100%;margin:8px 0 7px;min-height:40px;box-sizing:border-box}
+
 .relay-notice code{background:rgba(255,190,60,.12);color:#f5d98a}
 
 /* Preview refresh: clearer hierarchy, persistent workflow navigation, and status. */
 .hero{position:relative;overflow:hidden;margin-bottom:16px;padding:26px 24px 22px;border:1px solid rgba(103,232,249,.18);border-radius:18px;background:linear-gradient(145deg,rgba(8,20,40,.94),rgba(10,36,44,.88));box-shadow:0 20px 55px rgba(0,0,0,.22)}
 .hero:before{content:'';position:absolute;inset:-140px auto auto 58%;width:330px;height:330px;border-radius:50%;background:radial-gradient(circle,rgba(0,255,136,.15),transparent 67%);pointer-events:none}
 .hero-kicker{text-align:center;margin-bottom:10px;color:#67e8f9;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+.release-badge{display:table;margin:-3px auto 9px;padding:3px 9px;border:1px solid rgba(52,211,153,.3);border-radius:999px;background:rgba(16,185,129,.09);color:#a7f3d0;font-size:10px;font-weight:750;letter-spacing:.05em}
 .hero .subtitle{margin-bottom:15px;color:#9aabc0}
 .hero .byline{margin-bottom:0}
 .service-pill{display:flex;align-items:center;justify-content:center;gap:7px;width:max-content;max-width:100%;margin:15px auto 0;padding:6px 11px;border:1px solid rgba(148,163,184,.18);border-radius:999px;background:rgba(2,6,23,.38);color:#91a0b5;font-size:11px}
@@ -186,6 +191,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
   .workflow-nav b{width:18px;height:18px}
   .step-section{scroll-margin-top:70px}
 }
+[hidden]{display:none!important}
+.public-history-item,.ms-row{margin:10px 0;padding:12px;border:1px solid #274054;border-radius:10px;overflow-wrap:anywhere;background:#102035}
+.ms-row-top{display:flex;gap:9px;align-items:center;margin:0 0 9px}.ms-row-top input{flex:1;min-width:0}.ms-row-top button{position:static;flex-shrink:0}.ms-row-ua{margin-top:7px}
+#relay-history-list{font-size:13px;margin-top:10px}#relay-history-list .btn{padding:9px 11px}#relay-edit{border-left:3px solid #52d4d5;padding:13px;background:#102738;margin:12px 0}
+#quick-import-modal{position:fixed;z-index:150;inset:0;display:grid;place-items:center;padding:20px;background:#020716db}
+.import-dialog{width:min(440px,100%);max-height:88vh;overflow:auto;padding:22px;border-radius:16px;background:#101e34;border:1px solid #396475;color:#e1f4ff}
+.import-dialog .btn{width:100%;margin-top:10px}#quick-import-status{font-size:13px;color:#afc8d8;line-height:1.6}
+#step-relay a{color:#69dcfe}#relay-url{width:100%;margin-top:12px}#batch-urls{min-height:106px}
+#public-relay-controls button:disabled,#btn-converted-relay:disabled{cursor:not-allowed;opacity:.55}
 </style>
 </head>
 <body>
@@ -193,15 +207,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 
   <header class="hero">
   <div class="hero-kicker">Subscription Toolkit</div>
+  <span class="release-badge" aria-label="SubConv Version 2.0.0">v2.0.0</span>
   <h1><svg class="logo" viewBox="0 0 64 64" width="46" height="46" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00d9ff"/><stop offset="1" stop-color="#00ff88"/></linearGradient></defs><circle cx="32" cy="32" r="30" fill="url(#lg)"/><circle cx="32" cy="32" r="21" fill="#ffd93d"/><ellipse cx="26.5" cy="23.5" rx="7.5" ry="4.6" fill="#fff" opacity=".3" transform="rotate(-24 26.5 23.5)"/><path d="M22 28.5 Q25 24.5 28 28.5" stroke="#5a4632" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M36 28.5 Q39 24.5 42 28.5" stroke="#5a4632" stroke-width="3.2" fill="none" stroke-linecap="round"/><circle cx="21.5" cy="35.5" r="3" fill="#ffa94d" opacity=".5"/><circle cx="42.5" cy="35.5" r="3" fill="#ffa94d" opacity=".5"/><path d="M27 38.5 Q32 43 37 38.5" stroke="#5a4632" stroke-width="3" fill="none" stroke-linecap="round"/></svg> SubConv</h1>
-  <p class="subtitle">通用订阅转换 · Clash / sing-box / v2ray / Surge / Quantumult X — 纯前端本地处理</p>
+  <p class="subtitle">通用订阅转换 · Clash / sing-box / v2ray / Surge / Quantumult X · 本地优先，可选自建中转</p>
   <div class="byline">
     <img class="avatar" src="data:image/jpeg;base64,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" alt="Rem 的头像" width="44" height="44">
     <span class="byline-txt">作者 <b>Rem</b> · <a href="https://github.com/1131888403/subconv-open" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 SubConv 公开仓库">GitHub 公开仓库 ↗</a></span>
   </div>
-  <div class="status-cluster" aria-label="网站实时状态" hidden>
-    <div class="service-pill" id="service-status" role="status"><span class="service-dot"></span><span>正在检测转换服务…</span></div>
-    <div class="online-pill unavailable" id="online-status" role="status" aria-live="polite" title="最近 90 秒内保持连接的匿名浏览器数量">👥 <span>在线人数统计中…</span></div>
+  <div class="status-cluster" aria-label="运行模式">
+    <div class="service-pill" id="service-status" role="status"><span class="service-dot"></span><span>本地模式 · 未绑定中转</span></div>
   </div>
   </header>
 
@@ -226,14 +240,33 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
     <div class="pane on" id="p-url">
       <label>订阅 URL</label>
       <input type="url" id="i-url" placeholder="https://example.com/link/xxxxx">
+      <div class="btn-row">
+        <button type="button" class="btn btn-line mini" onclick="addExtraSource()">＋ 添加订阅源</button>
+        <button type="button" class="btn btn-line mini" onclick="toggleBatchImport()">批量粘贴</button>
+        <span id="merge-count-badge" class="hint" hidden></span>
+      </div>
+      <div id="batch-import-box" hidden>
+        <label for="batch-urls">每行一个链接，或「来源名 | https://…」；合计最多 10 个来源</label>
+        <textarea id="batch-urls" autocomplete="off" spellcheck="false"></textarea>
+        <button type="button" class="btn btn-primary mini" onclick="applyBatchImport()">加入列表</button>
+      </div>
+      <div id="primary-source-name-row" hidden><label for="i-url-name">主订阅来源名（可选）</label><input type="text" id="i-url-name" maxlength="32"></div>
+      <div id="extra-sources-wrap" hidden>
+        <div id="extra-sources-list"></div>
+        <div class="btn-row">
+          <button type="button" class="choice on" aria-pressed="true" id="merge-prefix-toggle" onclick="toggleMergePrefix(!MERGE_PREFIX);resetUrlResults()"><i class="check"></i>加来源前缀</button>
+          <button type="button" class="btn btn-line mini" onclick="clearExtraSources()">移除附加来源</button>
+        </div>
+      </div>
+      <div class="msg" id="merge-msg" role="status"></div>
       <details class="advanced-fetch">
-        <summary>⚙️ 高级抓取选项 <small>默认「我的服务器」+ Clash Verge，通常无需调整</small></summary>
+        <summary>⚙️ 高级抓取选项 <small>默认直连 · 第三方代理需确认</small></summary>
         <div class="advanced-fetch-body">
       <label>抓取方式</label>
       <select id="i-fetch">
-        <option value="personal">我的服务器（推荐，稳定抓取）</option>
-        <option value="direct">直连（仅源站允许 CORS 时可用）</option>
-        <option value="auto">公共中转兜底（不保证稳定）</option>
+        <option value="personal">我的自建服务器（需自行部署）</option>
+        <option value="direct" selected>直连（仅源站允许 CORS 时可用）</option>
+        <option value="auto">公共代理自动兜底（需确认；第三方可能看到订阅链接）</option>
         <option value="allorigins">仅 allorigins.win</option>
         <option value="codetabs">仅 codetabs.com</option>
         <option value="corslol">仅 api.cors.lol</option>
@@ -292,9 +325,9 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <option value="Netch/1.0">Netch (Windows)</option>
       </select>
       <input type="text" id="i-proxy" placeholder="https://my-proxy/?url={url}&ua={ua}" style="display:none">
-      <div id="ua-hint" class="hint">我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可尝试切换其他客户端 UA 后重试。</div>
+      <div id="ua-hint" class="hint">直连使用浏览器自身的 UA；已部署自建中转时，可选「我的自建服务器」转发指定 UA。</div>
       <div id="custom-hint" class="hint" style="display:none">自定义代理 URL 支持 <code>{url}</code>（订阅地址）和 <code>{ua}</code>（所选客户端 UA）两个占位符；代理服务需负责转发 UA。</div>
-      <div class="hint">浏览器无法直接修改 User-Agent；“我的服务器”会在服务端代为请求，因此不受该限制。公共中转仅作为无服务器时的临时兜底。</div>
+      <div class="hint">浏览器不能自带绕过源站 CORS 的权限。「我的服务器」需先部署你自己的 relay；公共代理只在你确认信任该服务后使用，并会收到完整订阅地址（可能含凭据）。</div>
         </div>
       </details>
 
@@ -308,7 +341,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 <div class="pane" id="p-file">
       <label>选择文件</label>
       <input type="file" id="i-file" accept=".yaml,.yml,.json,.txt,.conf,.ini">
-      <div class="hint">支持 .yaml / .yml / .json / .txt / .conf，最大 20MB</div>
+      <div class="hint">根据上游响应和解析上限，每个文件或粘贴输入的大小上限为 8 MiB。</div>
     </div>
   </div>
 
@@ -326,7 +359,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <button type="button" class="choice" data-nt="port" aria-pressed="false"><i class="check"></i><span><b>仅端口/复用</b><small>同地址端口显示复用编号</small></span></button>
       </div>
       <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-line" onclick="resolveNodeIPs(this)">解析域名为 IP</button><button type="button" class="btn btn-line" onclick="refreshNameTags()">刷新标注</button></div>
-      <div class="hint">用于判断机场是否复用入口：同一 <code>server:port</code> 或同一解析 IP 通常代表复用入口；解析使用阿里 DoH，失败时自动回退显示域名。复用计数始终按<b>订阅全量</b>统计，不随删减变化。</div>
+      <div class="hint">用于判断机场是否复用入口：同一 <code>server:port</code> 或同一解析 IP 通常代表复用入口；主动解析会把主机名发给公共 DNS 服务；失败时保留域名。复用计数始终按<b>订阅全量</b>统计，不随删减变化。</div>
     </div>
 
 <div class="filter-box" id="c-filter" style="display:none">
@@ -345,7 +378,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <div id="f-groups" class="f-rows" style="display:none"></div>
 
     </div>
-    <div class="hint" style="margin-top:4px">删减<b>只影响本机</b>生成的配置与导出；中转链接由服务器从源站重新拉取，不会携带这里的删减。</div>
+    <div class="hint" style="margin-top:4px">删减默认只影响本地输出。若要在自建中转保存规则，请在第⑤步创建筛选订阅。</div>
   </div>
 
   <!-- Step 3: 解析订阅 -->
@@ -393,7 +426,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <button type="button" class="choice on" data-o="rule" aria-pressed="true"><i class="check"></i><span><b>分流规则</b><small>国内直连、代理、广告拦截</small></span></button>
         <button type="button" class="choice" data-o="lan" aria-pressed="false"><i class="check"></i><span><b>允许局域网连接</b><small>仅 Clash Meta 配置生效</small></span></button>
       </div>
-      <div class="btn-row"><button class="btn btn-primary" onclick="gen()">⚙️ 生成所选配置</button><button class="btn btn-line" onclick="createConvertedRelay(this)">🔗 生成转换订阅</button></div>
+      <div class="btn-row"><button class="btn btn-primary" onclick="gen()">⚙️ 生成所选配置</button><button class="btn btn-line" id="btn-converted-relay" onclick="createConvertedRelay(this)">🔗 生成转换订阅</button></div>
       <div class="msg" id="gmsg"></div>
     </div>
     <div class="card" id="result-card">
@@ -404,27 +437,59 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
     </div>
   </div>
 
-  <!-- Step 5: 中转链接 -->
+  <!-- Step 5 -->
   <div class="card step-section" id="step-relay">
-    <h3><span class="step-badge">⑤</span> 中转链接 <span style="color:#7d879c;font-weight:400;font-size:12px">（进阶功能）</span></h3>
-    <p class="step-desc">将订阅 URL 绑定到服务器，生成一个稳定的客户端订阅链接。适合分享订阅或给不支持订阅更新的客户端使用。</p>
-
-<div class="relay-box">
-        <b>🔗 新订阅链接</b><span>用当前 URL 和 UA 创建个人中转链接，可直接粘贴到客户端订阅。</span>
-        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的全量订阅链接</button>
-        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成带当前筛选的持续订阅</button>
-        <div id="filtered-relay-feedback" class="relay-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-        <div class="hint">先在上方解析并设置节点删减，再生成筛选中转。客户端每次更新时，服务器都会对最新上游重新应用关键词/协议/端口规则、复用去重和手动删除；筛选规则会保存在此中转链接中。</div>
-        <div id="relay-result" style="display:none"><input type="text" id="relay-url" readonly><div class="btn-row"><button type="button" class="btn btn-line" onclick="copyRelay()">📋 复制链接</button><button type="button" class="btn btn-line" onclick="window.open($('relay-url').value,'_blank')">↗️ 打开验证</button><button type="button" class="btn btn-line" onclick="showRelayQR()">▦ 二维码</button><button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">⬇️ 下载二维码</button></div><div class="qr-wrap" id="relay-qr" style="display:none"></div></div>
+    <h3><span class="step-badge">⑤</span> 自建中转 <small>（可选）</small></h3>
+    <p class="step-desc">自建服务器按需读取上游，为客户端提供稳定订阅链接。订阅链接和管理凭据均须保密。</p>
+    <div id="relay-setup" class="relay-box">
+      <b>此版本未连接中转服务器</b>
+      <span>本地解析和导出不受影响。要用持续更新、缓存管理和一键导入，请在自己的 HTTPS 站点启用中转。</span>
+      <a href="https://github.com/1131888403/subconv-open/blob/main/docs/SELF_HOST.md" target="_blank" rel="noopener noreferrer">查看自建指南 ↗</a>
+    </div>
+    <div id="public-relay-controls" hidden>
+      <div class="relay-box">
+        <b>中转订阅</b>
+        <span>创建会将 URL、UA 和指定规则发给自建服务器。浏览器将来源和管理凭据写入本机历史，请勿在公共设备使用。</span>
+        <div class="btn-row"><button type="button" class="btn btn-line" onclick="createRelay(this)">生成全量订阅</button>
+        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成筛选订阅</button></div>
+        <div class="hint">筛选订阅会保存关键词、协议、端口、精确去重和最多 300 项手动删除。正则、单点强制保留只支持本机。转换订阅请在第④步创建。</div>
+        <div id="relay-edit" hidden>
+          <b id="relay-edit-label"></b>
+          <select id="relay-edit-mode" aria-label="编辑中转模式"><option value="full">全量</option><option value="filtered">筛选</option><option value="converted">转换</option></select>
+          <div class="btn-row"><button type="button" class="btn btn-primary" onclick="updateActiveRelay(this)">原地更新</button>
+          <button type="button" class="btn btn-line" onclick="publicExitEdit()">退出编辑</button></div>
+        </div>
+        <div id="relay-result" hidden>
+          <input type="text" id="relay-url" readonly aria-label="订阅链接">
+          <div class="btn-row">
+            <button type="button" class="btn btn-line" onclick="copyRelay()">复制链接</button>
+            <button type="button" class="btn btn-primary" onclick="openQuickImportRelay($('relay-url').value)">一键导入</button>
+            <button type="button" class="btn btn-line" onclick="showRelayQR()">二维码</button>
+            <button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">下载二维码</button>
+          </div>
+          <div class="qr-wrap" id="relay-qr" style="display:none"></div>
+        </div>
       </div>
-
-    <div class="relay-notice">
-      <b>⚠️ 两种持续订阅链接</b><br>
-      • <b>全量订阅链接</b>：按原样从上游更新，只应用创建时固定的 UA 和节点名标注。<br>
-      • <b>带当前筛选的持续订阅</b>：创建时保存关键词/协议/端口规则、复用去重和手动删除项；之后每次客户端刷新，都会对最新上游重新应用这些规则。新增节点会按规则自动处理，节点改名或入口变更后，原来的手动删除项可能不再匹配。<br>
-      • 持续中转筛选暂不支持正则规则（<code>re/...</code>），以避免服务端高耗时匹配；请使用关键词、协议、端口、豁免规则或复用去重。<br>
-      • 规则在创建时复制到服务器，之后修改网页筛选不会改变已生成链接；要更新规则请重新创建。IP 解析结果不会传递，服务器自行解析。<br><br>
-      <b>提示</b>：中转 URL 本身相当于访问凭据，请勿公开分享。若筛选后没有剩余节点，客户端会收到转换失败而不是空订阅。
+      <div class="relay-status-box">
+        <label for="public-status-url">已有本站订阅链接 · 查询状态不会回源</label>
+        <input id="public-status-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/sub/…">
+        <div class="btn-row"><button class="btn btn-line mini" type="button" onclick="publicHistoryAddFromUrl()">保存到本机历史</button><button type="button" class="btn btn-line mini" onclick="publicCheckStatusFromUrl(this)">查状态</button></div>
+      </div>
+      <div id="relay-feedback" class="relay-feedback" role="status" aria-live="polite" hidden></div>
+      <div class="relay-box"><b>本机历史 <span id="relay-history-count"></span></b>
+        <span>只保留最近 30 条。清空存储或被新记录挤出后，管理凭据无法找回。手动粘贴的链接只能读取，不能编辑、刷新缓存或吊销。</span>
+        <button type="button" class="btn btn-line mini" id="relay-history-clear" onclick="clearRelayHistory()" hidden>清空本机历史</button>
+        <div id="relay-history-list"></div>
+      </div>
+    </div>
+  </div>
+  <div id="quick-import-modal" role="dialog" aria-modal="true" aria-labelledby="quick-import-title" hidden>
+    <div class="import-dialog"><h3 id="quick-import-title">选择导入客户端</h3><p id="quick-import-status"></p>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('bettbox')">Bettbox</button>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('verge')">Clash Verge Rev</button>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('v2rayng')">v2rayNG</button>
+      <button type="button" class="btn btn-line" onclick="copyQuickImportRelay()">复制普通订阅链接</button>
+      <button type="button" class="btn btn-line" onclick="closeQuickImport()">关闭</button>
     </div>
   </div>
 
@@ -434,11 +499,10 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <b style="color:#c8d3e8">输入</b>：Base64 URI 列表、明文 URI 列表、Clash / Clash Meta YAML（含 flow 风格 <code>{ }</code>）、sing-box JSON、Surge CONF。<br>
       <b style="color:#c8d3e8">协议</b>：VMess、VLESS（Reality + xtls-rprx-vision）、Trojan、SS / SS2022、SSR、Hysteria2、TUIC、WireGuard、AnyTLS、Socks5 / HTTP。<br>
       <b style="color:#c8d3e8">输出</b>：Clash YAML、sing-box JSON、v2ray Base64 订阅、Surge、Quantumult X。<br>
-      <b style="color:#c8d3e8">隐私</b>：转换全部在本机浏览器完成；除你主动选择的抓取代理外，不向任何第三方发送数据。
+      <b style="color:#c8d3e8">隐私</b>：粘贴和文件可离线处理。URL 抓取、公共 DNS 解析、启用自建中转和导入外部客户端会传递相应数据。
     </div>
-<p class="foot">SubConv · 单文件版 · 无依赖 · 可离线使用（另附 Python CLI 版本支持 UA 轮换抓取）</p>
-</div>
-
+</details>
+<p class="foot">SubConv v2.0.0 · 开源自建版 · 单文件网页可离线转换 · 不提供托管中转</p>
 </div>
 <script>
 /* == QR library: qrcode-generator (c) Kazuhiko Arase, MIT License == */
@@ -2742,7 +2806,7 @@ function b64d(s){
 function b64e(s){ try{ return btoa(unescape(encodeURIComponent(s))); }catch(e){ return btoa(s); } }
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function qs2obj(q){
-  const o={};
+  const o=Object.create(null);
   String(q||'').split('&').forEach(p=>{ if(!p) return;
     const i=p.indexOf('=');
     const k=decodeURIComponent(i<0?p:p.slice(0,i));
@@ -2793,7 +2857,7 @@ function parseYAML(text){
     if(!s.trim()) return;
     lines.push({ind:s.length-s.trimStart().length, txt:s.trim()});
   });
-  if(!lines.length) return {};
+  if(!lines.length) return Object.create(null);
   let i=0;
 
   function parseScalar(s){
@@ -2818,9 +2882,9 @@ function parseYAML(text){
       while(p<s.length){ a.push(value()); ws();
         if(s[p]===','){ p++; continue; } if(s[p]===']'){ p++; break; } break; }
       return a; }
-    function obj(){ p++; const o={}; ws(); if(s[p]==='}'){ p++; return o; }
+    function obj(){ p++; const o=Object.create(null); ws(); if(s[p]==='}'){ p++; return o; }
       while(p<s.length){ ws(); const k=fkey(); ws();
-        if(s[p]===':'){ p++; o[k]=value(); } else o[k]=null;
+        if(s[p]===':'){ p++; Object.defineProperty(o,k,{value:value(),writable:true,enumerable:true,configurable:true}); } else Object.defineProperty(o,k,{value:null,writable:true,enumerable:true,configurable:true});
         ws(); if(s[p]===','){ p++; continue; } if(s[p]==='}'){ p++; break; } break; }
       return o; }
     function fkey(){ ws();
@@ -2854,7 +2918,7 @@ function parseYAML(text){
       if(rest===''){ if(i<lines.length&&lines[i].ind>ind) a.push(parseNode(lines[i].ind)); else a.push(null); }
       else if(/^[{[]/.test(rest)) a.push(parseFlow(rest));
       else{ const ent=splitKey(rest);
-        if(ent){ const o={}; collectMap(o,ent,ci);
+        if(ent){ const o=Object.create(null); collectMap(o,ent,ci);
           // 同一序列项的后续兄弟键（缩进等于 ci）
           while(i<lines.length&&lines[i].ind===ci&&!/^-(\s|$)/.test(lines[i].txt)){
             const e2=splitKey(lines[i].txt); i++;
@@ -2867,7 +2931,7 @@ function parseYAML(text){
     return a;
   }
   function parseMap(ind){
-    const o={};
+    const o=Object.create(null);
     while(i<lines.length && lines[i].ind===ind && !/^-(\s|$)/.test(lines[i].txt)){
       const ent=splitKey(lines[i].txt); i++;
       if(!ent) continue;
@@ -2877,10 +2941,10 @@ function parseYAML(text){
   }
   function collectMap(o,ent,ind){
     const v=ent.v;
-    if(v!=='' && v!==undefined && v!==null){ o[ent.k]=/^[{[]/.test(trimStr(v))?parseFlow(trimStr(v)):parseScalar(v); return; }
-    if(i<lines.length && lines[i].ind>ind){ o[ent.k]=parseNode(lines[i].ind); return; }
-    if(i<lines.length && lines[i].ind===ind && /^-(\s|$)/.test(lines[i].txt)){ o[ent.k]=parseSeq(ind); return; }
-    o[ent.k]=null;
+    if(v!=='' && v!==undefined && v!==null){ Object.defineProperty(o,ent.k,{value:/^[{[]/.test(trimStr(v))?parseFlow(trimStr(v)):parseScalar(v),writable:true,enumerable:true,configurable:true}); return; }
+    if(i<lines.length && lines[i].ind>ind){ Object.defineProperty(o,ent.k,{value:parseNode(lines[i].ind),writable:true,enumerable:true,configurable:true}); return; }
+    if(i<lines.length && lines[i].ind===ind && /^-(\s|$)/.test(lines[i].txt)){ Object.defineProperty(o,ent.k,{value:parseSeq(ind),writable:true,enumerable:true,configurable:true}); return; }
+    Object.defineProperty(o,ent.k,{value:null,writable:true,enumerable:true,configurable:true});
   }
   return parseNode(lines[0].ind);
 }
@@ -2923,13 +2987,13 @@ function dumpYAML(o){ return yamlLines(o,0).join('\n')+'\n'; }
 function clean(o){
   if(Array.isArray(o)) return o.map(clean).filter(v=>v!==null);
   if(o&&typeof o==='object'){
-    const r={};
+    const r=Object.create(null);
     for(const [k,v] of Object.entries(o)){
       if(v===null||v===undefined||v==='') continue;
       if(Array.isArray(v)&&!v.length) continue;
       const c=clean(v);
       if(c&&typeof c==='object'&&!Array.isArray(c)&&!Object.keys(c).length) continue;
-      r[k]=c;
+      Object.defineProperty(r,k,{value:c,writable:true,enumerable:true,configurable:true});
     }
     return r;
   }
@@ -3416,6 +3480,7 @@ function refreshNameTags(){
 }
 async function resolveNodeIPs(btn){
   if(!Array.isArray(NODES) || !NODES.length){ const m=$('msg'); if(m){m.className='msg warn';m.textContent='请先解析订阅';} return; }
+  if(!window.confirm('解析域名会将节点主机名发送给公共 DNS 服务（阿里、DNSPod 或 Cloudflare），是否继续？'))return;
   const old=btn?btn.textContent:''; if(btn){btn.disabled=true;btn.textContent='解析中…';}
   const m=$('msg'); if(m){m.className='msg';m.textContent='正在解析 '+new Set(NODES.map(n=>n.server).filter(Boolean)).size+' 个域名/IP…';}
   try{
@@ -3436,14 +3501,17 @@ async function resolveNodeIPs(btn){
    - 复用计数一律基于 MASTER 统计。因为「几个节点名指向同一台机器」是机场的
      客观属性，如果基于当前列表统计，用户删掉 4 个之后剩下那个会从「复用5」
      变成「独占」，名字随筛选漂移。
-   - 三档规则叠加，优先级：手动隐藏 > 复用去重 > 关键词规则。
+   - 四档规则叠加，优先级：手动隐藏 > 固定保留（↺ 覆盖） > 关键词规则 > 复用去重。
+     其中「关键词规则 → 复用去重」顺序与服务端 fetch_proxy_v2.py 的 filter_nodes 保持一致。
    - 节点稳定标识用 protocol|server|port|原名（nodeKey）。不能用 name，因为
      标注会改写 name；也不能只用 server:port，因为同端点有多个节点名。 */
 
-const FILTER = { hidden:Object.create(null), kw:'', dropDup:false };
+const FILTER = { hidden:Object.create(null), pinned:Object.create(null), kw:'', dropDup:false };
 let MASTER = [];
-let FILTER_APPLIED = { kept:[], removed:[], groups:[] };
+let FILTER_APPLIED = { kept:[], removed:[], groups:[], pinned:[] };
 let FILTER_SCOPE = 'mem';
+let _filterTimer = null;
+let _filterComposing = false;
 
 /* 节点唯一键（含原名，机场改名后需重新删，UI 已提示） */
 function nodeKey(n){
@@ -3509,31 +3577,40 @@ function filterDedupKey(n){
 
 /* ---------- 主流程：母本 → 筛选 → 标注 → NODES ---------- */
 function applyFilters(master, counts){
-  const hidden=FILTER.hidden, kw=parseKwRules(FILTER.kw), ipMap=NAMETAG.ipMap;
-  const kept=[], removed=[];
-  /* 复用组代表：隐藏后组内第一个存活的节点，保证结果稳定可预期 */
-  const rep=Object.create(null);
-  if(FILTER.dropDup){
-    for(const n of master){
-      if(hidden[nodeKey(n)]) continue;
-      const dk=filterDedupKey(n);
-      if(!rep[dk]) rep[dk]=nodeKey(n);
-    }
-  }
+  const hidden=FILTER.hidden, pinned=FILTER.pinned||Object.create(null), kw=parseKwRules(FILTER.kw), ipMap=NAMETAG.ipMap;
+  const kept=[], removed=[], pinnedActive=[];
+  const seen=Object.create(null);
+  /* 顺序与服务端 filter_nodes 对齐：手动隐藏 → 固定保留 → 关键词规则 → 复用去重。
+     避免代表节点恰好命中关键词时把同配置的其他正常节点连带删掉。 */
   for(const n of master){
-    const k=nodeKey(n), ak=aggKey(n, ipMap);
+    const k=nodeKey(n);
     if(hidden[k]){ removed.push({node:n, kind:'手动', why:'手动'}); continue; }
-    if(FILTER.dropDup && rep[filterDedupKey(n)]!==k){ removed.push({node:n, kind:'复用去重', why:'完全相同配置去重'}); continue; }
-    if(kw.active){ const hs=ruleHits(n, kw);
-      if(hs){ removed.push({node:n, kind:'关键词', why:hs.join('+')}); continue; } }
+    if(pinned[k]){
+      const dk=FILTER.dropDup?filterDedupKey(n):'';
+      const byKw=kw.active && !!ruleHits(n, kw);
+      const byDup=FILTER.dropDup && !!seen[dk];
+      if(byKw || byDup) pinnedActive.push(n);
+      else if(FILTER.dropDup) seen[dk]=1;
+      kept.push(n);
+      continue;
+    }
+    if(kw.active){
+      const hs=ruleHits(n, kw);
+      if(hs){ removed.push({node:n, kind:'关键词', why:hs.join('+')}); continue; }
+    }
+    if(FILTER.dropDup){
+      const dk=filterDedupKey(n);
+      if(seen[dk]){ removed.push({node:n, kind:'复用去重', why:'完全相同配置去重'}); continue; }
+      seen[dk]=1;
+    }
     kept.push(n);
   }
-  return {kept, removed, groups:dupReport(master, ipMap)};
+  return {kept, removed, groups:dupReport(master, ipMap), pinned:pinnedActive};
 }
 
 function applyFilterAndTags(){
   if(!Array.isArray(MASTER) || !MASTER.length){
-    NODES.length=0; FILTER_APPLIED={kept:[],removed:[],groups:[]}; return;
+    NODES.length=0; FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]}; return;
   }
   const counts=endpointCounts(MASTER, NAMETAG.ipMap);
   FILTER_APPLIED=applyFilters(MASTER, counts);
@@ -3549,7 +3626,15 @@ function currentTab(){
 function filterScopeId(){
   const tab=currentTab();
   try{
-    if(tab==='url'){ const v=String(($('i-url')&&$('i-url').value)||'').trim(); if(v) return 'url:'+v; }
+    if(tab==='url'){
+      if(typeof getActiveSources==='function'){
+        const srcs=getActiveSources();
+        if(srcs.length>=2) return 'merge:'+strHash(srcs.map(s=>s.url).join('\n'));
+        if(srcs.length===1 && srcs[0].url) return 'url:'+srcs[0].url;
+      }
+      const v=String(($('i-url')&&$('i-url').value)||'').trim();
+      if(v) return 'url:'+v;
+    }
     if(tab==='file'){ const f=$('i-file')&&$('i-file').files&&$('i-file').files[0]; if(f) return 'file:'+f.name+':'+(f.size||0); }
     if(tab==='text'){ const v=String(($('i-text')&&$('i-text').value)||''); if(v.trim()) return 'txt:'+strHash(v.length+'#'+v.slice(0,65536)); }
   }catch(e){}
@@ -3561,19 +3646,22 @@ function filterSave(){
   if(FILTER_SCOPE==='mem') return;              /* 粘贴/文件内容无稳定标识，只在本次会话生效 */
   try{
     localStorage.setItem(filterStoreKey(), JSON.stringify({
-      v:1, kw:FILTER.kw, dropDup:!!FILTER.dropDup, hidden:Object.keys(FILTER.hidden)
+      v:1, kw:FILTER.kw, dropDup:!!FILTER.dropDup,
+      hidden:Object.keys(FILTER.hidden),
+      pinned:Object.keys(FILTER.pinned||{})
     }));
   }catch(e){}
 }
 function filterLoad(scope){
   FILTER_SCOPE=scope||filterScopeId();
-  FILTER.hidden=Object.create(null); FILTER.kw=''; FILTER.dropDup=false;
+  FILTER.hidden=Object.create(null); FILTER.pinned=Object.create(null); FILTER.kw=''; FILTER.dropDup=false;
   if(FILTER_SCOPE==='mem') return false;
   try{
     const j=JSON.parse(localStorage.getItem(filterStoreKey())||'null');
     if(!j||typeof j!=='object') return false;
     FILTER.kw=String(j.kw||''); FILTER.dropDup=!!j.dropDup;
     (Array.isArray(j.hidden)?j.hidden:[]).forEach(k=>{ FILTER.hidden[k]=1; });
+    (Array.isArray(j.pinned)?j.pinned:[]).forEach(k=>{ if(!FILTER.hidden[k]) FILTER.pinned[k]=1; });
     return true;
   }catch(e){ return false; }
 }
@@ -3586,9 +3674,11 @@ function filterSummary(){
   const manual=FILTER_APPLIED.removed.filter(x=>x.kind==='手动').length;
   const dup=FILTER_APPLIED.removed.filter(x=>x.kind==='复用去重').length;
   const kw=FILTER_APPLIED.removed.filter(x=>x.kind==='关键词').length;
+  const pinned=(FILTER_APPLIED.pinned||[]).length;
   if(manual) parts.push('手动 '+manual);
   if(dup) parts.push('复用去重 '+dup);
   if(kw) parts.push('关键词 '+kw);
+  if(pinned) parts.push('固定保留 '+pinned);
   return parts.join(' · ');
 }
 
@@ -3597,11 +3687,13 @@ function renderFilterPanels(){
   if(box){
     const rs=FILTER_APPLIED.removed||[];
     box.style.display=rs.length?'block':'none';
-    box.innerHTML='<b>被删除的节点（点 ↺ 恢复）</b>'+rs.slice(0,200).map((x,i)=>
+    box.innerHTML='<div class="f-row" style="justify-content:space-between"><b>被删除的节点（点 ↺ 恢复）</b>'+
+      '<button type="button" class="node-x" style="padding:0 8px;font-size:11px;width:auto" title="复制被删除节点名列表" onclick="copyRemovedList()">📋 复制已删</button></div>'+
+      rs.slice(0,200).map((x,i)=>
       '<div class="f-row"><span class="f-nm">'+esc(String(x.node._orig||x.node.name||''))+
       '</span><span class="f-ad">'+esc(x.node.protocol)+' · '+esc(x.node.server)+':'+esc(x.node.port)+'</span>'+
       '<span class="f-why">'+esc(x.why)+'</span>'+
-      '<button type="button" class="node-x" title="恢复" onclick="restoreRemoved('+i+')">↺</button></div>').join('')+
+      '<button type="button" class="node-x" title="'+(x.kind==='手动'?'恢复此节点':'恢复并固定保留（覆盖当前规则）')+'" onclick="restoreRemoved('+i+')">↺</button></div>').join('')+
       (rs.length>200?'<div class="f-more">…另有 '+(rs.length-200)+' 个未列出</div>':'');
   }
   const gb=$('f-groups');
@@ -3626,25 +3718,52 @@ function renderFilterPanels(){
   const st=$('f-stats');
   if(st) st.textContent=filterSummary();
   const inp=$('f-kw');
-  if(inp && inp.value!==FILTER.kw) inp.value=FILTER.kw;
+  if(inp && !_filterComposing && !_filterTimer && inp.value!==FILTER.kw) inp.value=FILTER.kw;
   const dd=document.querySelector('#f-dup');
   if(dd && dd.classList){ dd.classList.toggle('on',!!FILTER.dropDup); if(dd.setAttribute) dd.setAttribute('aria-pressed',String(!!FILTER.dropDup)); }
 }
 
+function setFilterFeedback(kind, text){
+  const fm=$('f-msg');
+  if(fm){ fm.className=kind?('msg '+kind):'msg'; fm.textContent=text||''; return; }
+  const m=$('msg');
+  if(m){ m.className=kind?('msg '+kind):'msg'; m.textContent=text||''; }
+}
+
 function runFilter(){
   applyFilterAndTags();
-  showNodes();
-  renderFilterPanels();
+  if(typeof showNodes==='function') showNodes();
+  else renderFilterPanels();
   const m=$('msg');
   if(m){
     const d=(FILTER_APPLIED.removed||[]).length;
+    const p=(FILTER_APPLIED.pinned||[]).length;
     m.className=d?'msg warn':'msg';
-    m.textContent=d?('已删 '+d+' 个节点，生效 '+FILTER_APPLIED.kept.length+' 个；生成配置与二维码均使用删减后的结果')
+    m.textContent=d?('已删 '+d+' 个节点，生效 '+FILTER_APPLIED.kept.length+' 个'+(p?'（含固定保留 '+p+' 个）':'')+'；生成配置与二维码均使用删减后的结果')
                    :'未删除任何节点';
   }
 }
 
+function clearFilterDebounce(){
+  if(_filterTimer){ clearTimeout(_filterTimer); _filterTimer=null; }
+  _filterComposing=false;
+}
+function flushFilterInput(){
+  if(_filterTimer){
+    clearTimeout(_filterTimer); _filterTimer=null;
+    const inp=$('f-kw');
+    if(inp) filterInputChanged(inp.value);
+  }
+}
+function filterInputDebounced(v){
+  if(_filterComposing) return;
+  if(_filterTimer) clearTimeout(_filterTimer);
+  const val=String(v||'');
+  _filterTimer=setTimeout(()=>{ _filterTimer=null; filterInputChanged(val); }, 180);
+}
+
 function toggleDupDrop(){
+  flushFilterInput();
   FILTER.dropDup=!FILTER.dropDup;
   filterSave(); runFilter();
 }
@@ -3654,18 +3773,29 @@ function filterInputChanged(v){
   runFilter();
 }
 function toggleNodeHidden(i){
+  flushFilterInput();
   const n=NODES[i]; if(!n) return;
-  FILTER.hidden[nodeKey(n)]=1;
+  const k=nodeKey(n);
+  delete FILTER.pinned[k];
+  FILTER.hidden[k]=1;
   filterSave(); runFilter();
 }
 function restoreRemoved(i){
+  flushFilterInput();
   const x=(FILTER_APPLIED.removed||[])[i]; if(!x) return;
-  delete FILTER.hidden[nodeKey(x.node)];
+  const k=nodeKey(x.node);
+  if(x.kind==='手动'){
+    delete FILTER.hidden[k];
+  }else{
+    delete FILTER.hidden[k];
+    FILTER.pinned[k]=1;
+  }
   filterSave(); runFilter();
 }
 /* 一键：某个复用组只留第一个【当前仍存活】的节点，其余隐藏。
    代表不能取母本的 names[0] —— 它可能已被手动删除，那样会把整组删光。 */
 function hideGroupExtra(gi){
+  flushFilterInput();
   const g=(FILTER_APPLIED.groups||[])[gi]; if(!g) return;
   const want=g.type+'|'+g.endpoint;
   const keptList=FILTER_APPLIED.kept||[];
@@ -3673,24 +3803,35 @@ function hideGroupExtra(gi){
   for(const n of keptList){ if(aggKey(n, NAMETAG.ipMap)===want){ keepKey=nodeKey(n); break; } }
   if(keepKey===null) return;                 /* 组内已无存活节点，不再操作 */
   for(const n of MASTER){
-    if(aggKey(n, NAMETAG.ipMap)===want && nodeKey(n)!==keepKey) FILTER.hidden[nodeKey(n)]=1;
+    const nk=nodeKey(n);
+    if(aggKey(n, NAMETAG.ipMap)===want && nk!==keepKey){
+      delete FILTER.pinned[nk];
+      FILTER.hidden[nk]=1;
+    }
   }
   filterSave(); runFilter();
 }
 function clearAllHidden(){
+  clearFilterDebounce();
   FILTER.hidden=Object.create(null);
+  FILTER.pinned=Object.create(null);
   FILTER.kw=''; FILTER.dropDup=false;
+  const inp=$('f-kw'); if(inp) inp.value='';
+  setFilterFeedback('','');
   filterSave(); runFilter();
 }
 function copyRemovedList(){
+  flushFilterInput();
   const rs=FILTER_APPLIED.removed||[];
-  if(!rs.length){ const m=$('msg'); if(m){m.className='msg warn';m.textContent='当前没有删除任何节点';} return; }
-  copyText(rs.map(x=>String(x.node._orig||x.node.name||'')).join('\n'));
+  if(!rs.length){ setFilterFeedback('warn','当前没有删除任何节点'); return; }
+  copyText(rs.map(x=>String(x.node._orig||x.node.name||'')).join('\n'),
+    (ok)=>setFilterFeedback(ok?'ok':'warn', ok?('已复制 '+rs.length+' 个被删除节点名到剪贴板'):'复制失败，请手动选择复制'));
 }
 function exportFilteredSubscription(){
+  flushFilterInput();
   const tagged=tagNodes(FILTER_APPLIED.kept, NAMETAG.ipMap, endpointCounts(MASTER, NAMETAG.ipMap));
   const lines=tagged.map(n=>node2uri(n)).filter(Boolean);
-  if(!lines.length){ const m=$('msg'); if(m){m.className='msg err';m.textContent='没有可导出的节点';} return; }
+  if(!lines.length){ setFilterFeedback('err','没有可导出的节点'); return; }
   addResult($('outputs'),'删减后订阅（URI）','filtered-subscription.txt','text/plain', b64e(lines.join('\n')));
   $('empty-out').style.display='none';
   const g=$('gmsg'); if(g){g.className='msg ok';g.textContent='已导出删减后的订阅（'+lines.length+' 个节点，Base64 URI）';}
@@ -3788,27 +3929,24 @@ function collect(obj,found){
   if(obj.Proxy) String(obj.Proxy).split(/\r?\n/).forEach(l=>{ const n=surgeLine(l); if(n) found.push(n); });
 }
 const NODES=[];
-function loadContent(text){
-  NODES.length=0;
-  MASTER=[];
-  FILTER_APPLIED={kept:[],removed:[],groups:[]};
+function parseSubscriptionText(text){
   const found=[];
   const t=String(text||'').trim();
-  if(!t) return {n:0, format:'空内容'};
+  if(!t) return {nodes:[], format:'空内容', warn:''};
 
   /* 1) JSON (sing-box) */
   if(/^[{[]/.test(t)){
     try{
       const j=JSON.parse(t);
       collect(j,found);
-      if(found.length) return done(found,'sing-box JSON');
+      if(found.length) return {nodes:found, format:'sing-box JSON', warn:''};
     }catch(e){}
   }
   /* 2) Surge CONF */
   if(/^\s*\[\s*Proxy\s*\]/im.test(t)){
     const sec=surgeSections(t);
     (sec['Proxy']||[]).concat(sec['proxy']||[]).forEach(l=>{ const n=surgeLine(l); if(n) found.push(n); });
-    if(found.length) return done(found,'Surge CONF');
+    if(found.length) return {nodes:found, format:'Surge CONF', warn:''};
   }
   /* 3) Clash YAML */
   if(/(^|\n)\s*proxies?\s*[::]/.test(t)||/(^|\n)\s*proxy-groups\s*[::]/.test(t)){
@@ -3816,9 +3954,9 @@ function loadContent(text){
     try{ y=parseYAML(t); }catch(e){ console.warn('yaml fail',e); }
     if(y){
       collect(y,found);
-      if(found.length) return done(found,'Clash YAML');
+      if(found.length) return {nodes:found, format:'Clash YAML', warn:''};
       const empty=Array.isArray(y.proxies)&&y.proxies.length===0;
-      return {n:0, format:'Clash YAML',
+      return {nodes:[], format:'Clash YAML',
         warn: empty ? '该 Clash 配置里的 proxies 是空的（机场按当前 User-Agent 下发了空壳模板）。请用 Clash Verge / v2rayN 抓取后复制原始 URI 订阅粘贴到「粘贴内容」。' : ''};
     }
   }
@@ -3841,24 +3979,130 @@ function loadContent(text){
       const n=parseURI(line);
       if(n) found.push(n);
     });
-    if(found.length) return done(found,'URI 订阅');
+    if(found.length) return {nodes:found, format:'URI 订阅', warn:''};
   }
-  return {n:0, format:'未知', warn:'无法识别内容格式。请确认粘贴的是完整订阅（Base64 订阅串 / Clash YAML / sing-box JSON / URI 列表）。'};
+  return {nodes:[], format:'未知', warn:'无法识别内容格式。请确认粘贴的是完整订阅（Base64 订阅串 / Clash YAML / sing-box JSON / URI 列表）。'};
+}
+function loadContent(text){
+  NODES.length=0;
+  MASTER=[];
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
+  const parsed=parseSubscriptionText(text);
+  if(!parsed.nodes.length) return {n:0, format:parsed.format, warn:parsed.warn};
 
-  function done(list,fmt){
-    list.forEach(x=>{ if(!NODES.some(y=>y.protocol===x.protocol&&y.server===x.server&&y.port===x.port&&y.uuid===x.uuid&&y.password===x.password&&y.name===x.name)) NODES.push(x); });
-    const fallback=parseNameMetadata(NODES);
-    if(fallback.meta && SUB_META.source!=='Subscription-Userinfo'){ SUB_META=Object.assign(SUB_META,fallback.meta); fallback.drop.forEach(n=>{const i=NODES.indexOf(n);if(i>=0)NODES.splice(i,1);}); }
-    dedupeNames(NODES);
-    NODES.forEach(n=>{ n._orig=String(n._orig||n.name||''); });
-    /* 母本 = 解析结果本身（未标注）；随后按删减规则派生 NODES。
-       tagNodes 生成的是新对象，因此 MASTER 里的节点名始终保持原始值。 */
-    MASTER=NODES.slice();
-    const restored=filterLoad(filterScopeId());
-    applyFilterAndTags();
-    if(!restored) renderFilterPanels();
-    return {n:NODES.length, format:fmt, master:MASTER.length, removed:(FILTER_APPLIED.removed||[]).length, restored:restored};
+  const seen=new Set();
+  for(const x of parsed.nodes){const key=JSON.stringify([x.name,filterDedupKey(x)]);if(!seen.has(key)){seen.add(key);NODES.push(x);}}
+  const fallback=parseNameMetadata(NODES);
+  if(fallback.meta && SUB_META.source!=='Subscription-Userinfo'){ SUB_META=Object.assign(SUB_META,fallback.meta); fallback.drop.forEach(n=>{const i=NODES.indexOf(n);if(i>=0)NODES.splice(i,1);}); }
+  dedupeNames(NODES);
+  NODES.forEach(n=>{ n._orig=String(n._orig||n.name||''); });
+  /* 母本 = 解析结果本身（未标注）；随后按删减规则派生 NODES。
+     tagNodes 生成的是新对象，因此 MASTER 里的节点名始终保持原始值。 */
+  MASTER=NODES.slice();
+  const restored=filterLoad(filterScopeId());
+  applyFilterAndTags();
+  if(!restored) renderFilterPanels();
+  return {n:NODES.length, format:parsed.format, master:MASTER.length, removed:(FILTER_APPLIED.removed||[]).length, restored:restored};
+}
+function loadMergedSubscriptions(items, opts){
+  opts=opts||{};
+  const usePrefix=opts.prefix!==false;
+  NODES.length=0;
+  MASTER=[];
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
+  const all=[];
+  const perSource=[];
+  const formats=new Set();
+  const seenLabels=Object.create(null);
+  let totalUpload=0, totalDownload=0, totalQuota=0, minExpire=null, hasAnyMeta=false;
+  let okSources=0;
+
+  (Array.isArray(items)?items:[]).forEach((item, idx)=>{
+    const baseLabel=String((item&&item.label)||('源'+(idx+1))).trim()||('源'+(idx+1));
+    let label=baseLabel;
+    if(seenLabels[baseLabel]){
+      seenLabels[baseLabel]++;
+      label=baseLabel+' #'+seenLabels[baseLabel];
+    }else{
+      seenLabels[baseLabel]=1;
+    }
+    if(!item || !item.ok || !item.text){
+      perSource.push({label, ok:false, nodes:0, format:'', error:(item&&item.error)||'抓取失败', meta:null});
+      return;
+    }
+    const parsed=parseSubscriptionText(item.text);
+    if(!parsed.nodes.length){
+      perSource.push({label, ok:false, nodes:0, format:parsed.format, error:parsed.warn||'未解析到节点', meta:item.meta||null});
+      return;
+    }
+    const local=[];
+    const seen=new Set();
+    for(const x of parsed.nodes){const key=JSON.stringify([x.name,filterDedupKey(x)]);if(!seen.has(key)){seen.add(key);local.push(x);}}
+    const fallback=parseNameMetadata(local);
+    let srcMeta=(item.meta && (item.meta.upload||item.meta.download||item.meta.total||item.meta.expire)) ? item.meta : null;
+    if(fallback.drop && fallback.drop.size){
+      fallback.drop.forEach(n=>{ const i=local.indexOf(n); if(i>=0) local.splice(i,1); });
+      if(!srcMeta && fallback.meta) srcMeta=fallback.meta;
+    }
+    if(!local.length){
+      perSource.push({label, ok:false, nodes:0, format:parsed.format, error:'剔除信息节点后无可用节点', meta:srcMeta});
+      return;
+    }
+    if(srcMeta){
+      hasAnyMeta=true;
+      totalUpload+=Number(srcMeta.upload)||0;
+      totalDownload+=Number(srcMeta.download)||0;
+      totalQuota+=Number(srcMeta.total)||0;
+      if(srcMeta.expire && (!minExpire || srcMeta.expire<minExpire)) minExpire=srcMeta.expire;
+    }
+    okSources++;
+    formats.add(parsed.format);
+    const lead='['+label+']';
+    local.forEach(n=>{
+      const rawName=String(n.name||n.protocol||'node');
+      n._rawName=rawName;
+      n._source=label;
+      if(usePrefix && !rawName.startsWith(lead)) n.name=lead+' '+rawName;
+      all.push(n);
+    });
+    perSource.push({label, ok:true, nodes:local.length, format:parsed.format, error:'', meta:srcMeta});
+  });
+
+  if(!all.length){
+    const errs=perSource.filter(s=>!s.ok).map(s=>s.label+': '+s.error).slice(0,3).join('；');
+    return {n:0, format:'多源聚合', warn:errs||'所有订阅源均无法解析', okSources:0, totalSources:perSource.length, perSource};
   }
+
+  dedupeNames(all);
+  all.forEach(n=>{ n._orig=String(n.name||''); });
+  Array.prototype.push.apply(NODES, all);
+  const used=totalUpload+totalDownload;
+  SUB_META={
+    source: hasAnyMeta ? 'merged' : 'browser',
+    upload: totalUpload,
+    download: totalDownload,
+    total: totalQuota,
+    expire: minExpire,
+    used: used,
+    remaining: totalQuota ? Math.max(0, totalQuota-used) : null,
+    title: perSource.filter(s=>s.ok).map(s=>s.label).slice(0,3).join(' + '),
+    sources: perSource
+  };
+  MASTER=NODES.slice();
+  const restored=filterLoad(filterScopeId());
+  applyFilterAndTags();
+  if(!restored) renderFilterPanels();
+  return {
+    n: NODES.length,
+    format: '聚合 '+okSources+'/'+perSource.length+' 源'+(formats.size?'（'+Array.from(formats).join(' + ')+'）':''),
+    master: MASTER.length,
+    removed: (FILTER_APPLIED.removed||[]).length,
+    restored: restored,
+    okSources: okSources,
+    totalSources: perSource.length,
+    failedSources: perSource.filter(s=>!s.ok),
+    perSource: perSource
+  };
 }
 function parseNameMetadata(list){
   const m={source:'node-name',upload:0,download:0,total:0,expire:null}, drop=new Set(); let remain=0;
@@ -3877,11 +4121,21 @@ function parseNameMetadata(list){
   m.used=m.upload+m.download; if(remain)m.total=Math.max(m.total,remain+m.used); m.remaining=m.total?Math.max(0,m.total-m.used):null; return {meta:(m.total||m.used||m.expire)?m:null,drop};
 }
 function dedupeNames(list){
+  const used=new Set();
   const seen={};
   list.forEach(n=>{
     let base=n.name||n.protocol;
-    if(seen[base]!=null){ seen[base]++; n.name=base+' #'+seen[base]; }
-    else seen[base]=0;
+    let cand=base;
+    if(used.has(cand)){
+      let k=(seen[base]||0)+1;
+      while(used.has(base+' #'+k)) k++;
+      seen[base]=k;
+      cand=base+' #'+k;
+    }else{
+      seen[base]=seen[base]||0;
+    }
+    used.add(cand);
+    n.name=cand;
   });
 }
 
@@ -4171,20 +4425,23 @@ const CITY={'hongkong':'HK','hk':'HK','tokyo':'JP','tyo':'JP','osaka':'JP','kual
 'Rawalpindi':'PK','chittagong':'BD','colombo':'LK','fukuoka':'JP','nagoya':'JP','sapporo':'JP','kansai':'JP',
 'kyoto':'JP','yokohama':'JP','incheon':'KR','busan':'KR','daegu':'KR','changhua':'TW','taichung':'TW'};
 function detectRegion(n){
-  // _orig：节点名标注（出口地址/复用）会改写 name，分组必须以原名为准
-  const nm=String(n._orig||n.name||'');
+  // _rawName / _orig：机场前缀与节点名标注（出口地址/复用）会改写 name，分组必须以原名为准
+  const nm=String(n._rawName||n._orig||n.name||'');
   const raw=nm+' '+String(n.server||'');
   let low=raw.toLowerCase().replace(/[\s\-_·．.]/g,'');
-  // 显式两位国家码：HK01 / SG-01 / us02
+  // 显式两位国家码：HK01 / SG-01 / us02（仅接受已知国家码，避免误把 HY2/SS01 当国家）
   let m=/(?:^|[^a-z])([a-z]{2})[-_ ]?\d{1,2}(?:[^a-z]|$)/i.exec(nm);
-  if(m){ const cc=m[1].toUpperCase(); if(cc!=='ID'&&cc!=='IP'&&cc!=='OS'&&cc!=='TV'&&cc!=='PC'&&cc!=='TL'&&cc!=='LN') return {cc}; }
-  m=/(?:^|[^a-z])([a-z]{2})(?=[0-9]{1,2}\b|\b)/i.exec(nm);
+  if(m){
+    const rawCc=m[1].toUpperCase();
+    const cc=rawCc==='UK'?'GB':rawCc;
+    if(CC2ZH[cc]) return {cc};
+  }
   // 中文国家/地区名
   for(const [zh,cc] of Object.entries(CN2CC)){ if(raw.includes(zh)) return {cc, zh}; }
   // 城市/英文国家名
   for(const [city,cc] of Object.entries(CITY)){ if(low.includes(city.replace(/[\s\-_]/g,''))) return {cc}; }
-  // emoji 国旗 → 两位码
-  m=/([\uD83C-\uDDFF]{2})/.exec(nm);
+  // emoji 国旗 → 两位码（使用 Unicode 码点范围匹配完整区域指示符对）
+  m=/([\u{1F1E6}-\u{1F1FF}]{2})/u.exec(nm);
   if(m){ try{ const cc=Array.from(m[0]).map(ch=>String.fromCharCode(0x41+ch.codePointAt(0)-0x1F1E6)).join('');
     if(/^[A-Z]{2}$/.test(cc)) return {cc}; }catch(e){} }
   return {cc:'XX'};
@@ -4230,11 +4487,34 @@ function groupNodes(nodes,opts){
   if(opts.groups===false||opts.groups==='none')
     return {groups:[], order:[], sel:names.slice(), all:names};
 
-  const MODE=opts.groups==='all'?'all':(opts.groups==='region'?'region':'auto');
+  const MODE=opts.groups==='all'?'all':(opts.groups==='auto'?'auto':((opts.groups==='region'||opts.region)?'region':'auto'));
   const byRegion={};
   for(const n of nodes){ const rg=regionLabel(n); (byRegion[rg]=byRegion[rg]||[]).push(n.name); }
   const regions=Object.keys(byRegion);
+  const bySource={};
+  const sourceOrder=[];
+  for(const n of nodes){
+    const src=String(n._source||'').trim();
+    if(!src) continue;
+    if(!bySource[src]){ bySource[src]=[]; sourceOrder.push(src); }
+    bySource[src].push(n.name);
+  }
+  const sourceGroups=[];
+  if(sourceOrder.length>=2){
+    const taken=new Set(names.concat(regions).concat(['🚀 节点选择','♻️ 自动选择','🐠 自动选择','🎯 故障转移','🔰 手动选择']));
+    sourceOrder.forEach(src=>{
+      let gn='✈️ '+src;
+      if(taken.has(gn)){
+        let k=2; while(taken.has(gn+' #'+k)) k++;
+        gn=gn+' #'+k;
+      }
+      taken.add(gn);
+      sourceGroups.push({name:gn, type:'select', members:bySource[src].slice()});
+    });
+  }
+  const srcNames=sourceGroups.map(g=>g.name);
   const mk=rg=>({name:rg, type:byRegion[rg].length>=2?'url-test':'select', members:byRegion[rg].slice()});
+  const mkRegion=rg=>({name:rg, type:(opts.test&&byRegion[rg].length>=2)?'url-test':'select', members:byRegion[rg].slice()});
   let groups=[];
 
   if(MODE==='all'){
@@ -4243,25 +4523,33 @@ function groupNodes(nodes,opts){
     const manual  ={name:'🔰 手动选择', type:'select',   members:names.slice()};
     groups=[{name:'🚀 节点选择', type:'select',
              // Keep nodes directly in the main selector for clients that do not expand nested groups.
-             members:[autoAll.name, fbAll.name].concat(regions).concat(regions.length?[manual.name]:[]).concat(names)},
-            autoAll, fbAll].concat(regions.map(mk)).concat(regions.length?[manual]:[]);
+             members:[autoAll.name, fbAll.name].concat(srcNames).concat(regions).concat(regions.length?[manual.name]:[]).concat(names)},
+            autoAll, fbAll].concat(sourceGroups).concat(regions.map(mk)).concat(regions.length?[manual]:[]);
+  } else if(MODE==='region'){
+    const head=opts.test?['♻️ 自动选择']:[];
+    groups=[{name:'🚀 节点选择', type:'select',
+             // Keep nodes directly in the main selector alongside region groups for compatibility.
+             members:head.concat(srcNames).concat(regions).concat(names)}];
+    if(opts.test) groups.push({name:'♻️ 自动选择', type:'url-test', members:names.slice()});
+    groups=groups.concat(sourceGroups).concat(regions.map(mkRegion));
   } else {
     // Keep one flat main selector. Some Android clients turn nested region
     // groups into separate tabs and then fail to expose their node members.
     // The main group must stay manually selectable. Automatic testing is
     // exposed as a separate group, rather than replacing node selection.
-    groups=[{name:'🚀 节点选择', type:'select', members:names.slice()}];
+    groups=[{name:'🚀 节点选择', type:'select', members:srcNames.concat(names.slice())}];
     // 开启测速时补一个全节点 url-test，但不改变主组类型
     if(opts.test){
-      groups=[{name:'🚀 节点选择', type:'select', members:['♻️ 自动选择'].concat(names.slice())},
+      groups=[{name:'🚀 节点选择', type:'select', members:['♻️ 自动选择'].concat(srcNames).concat(names.slice())},
               {name:'♻️ 自动选择', type:'url-test', members:names.slice()}];
     }
+    if(sourceGroups.length) groups=groups.concat(sourceGroups);
   }
   const seen=new Set();
   const out=groups.filter(g=>g.name&&!seen.has(g.name)&&(seen.add(g.name),true));
   return {groups:out, order:out.map(g=>g.name), sel:out.map(g=>g.name), all:names};
 }
-const AUTO_GROUP={url:'http://www.gstatic.com/generate_204',interval:300,tolerance:50,lazy:true};
+const AUTO_GROUP={url:'http://www.gstatic.com/generate_204',interval:3600,tolerance:50,lazy:true};
 /* 展开：把 group 模型转成 [{name, type, members(最终成员名，含组名或节点名)}] */
 function expandGroups(nodes,grp){
   const names=new Set(nodes.map(n=>n.name));
@@ -4297,10 +4585,9 @@ function buildClash(list,opt){
   }
   policy.push('MATCH,'+(hasStr('🐟 漏网之鱼')?'🐟 漏网之鱼':(pg[0]?pg[0].name:'DIRECT')));
   const cfg=clean({
-    'mixed-port':7890, 'allow-lan':false, 'bind-address':'*', mode:opt.rule?'rule':'global',
+    'mixed-port':7890, 'allow-lan':!!opt.lan, 'bind-address':opt.lan?'*':'127.0.0.1', mode:opt.rule?'rule':'global',
     'log-level':'info', ipv6:false, 'unified-delay':true, 'tcp-concurrent':true,
-    'find-process-mode':'strict', 'external-controller':'127.0.0.1:9090',
-    'external-controller-cors':{'allow-private-network':true, 'allow-origins':['*']},
+    'find-process-mode':'strict',
     profile:{'store-selected':true,'store-fake-ip':true},
     'geodata-mode':true, 'geo-auto-update':true, 'geo-update-interval':24,
     'geox-url':{'geoip':'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat','geosite':'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat'},
@@ -4326,10 +4613,11 @@ function buildSing(list,opt){
   const names=list.map(n=>n.name);
   const grps=expandGroups(list,g);
   const mainTag=grps.length?grps[0].name:'direct';
+  const useRules=!!opt.rule && opt.geo!==false;
   const obs=[
-    {type:'mixed',tag:'mixed-in',listen:'127.0.0.1',listen_port:2080,sniff:true},
+    {type:'mixed',tag:'mixed-in',listen:'127.0.0.1',listen_port:2080},
     {type:'tun',tag:'tun-in',interface_name:'sing-tun',address:['172.19.0.1/30','fd00:dead:beef::1/64'],
-      auto_route:true,strict_route:false,sniff:true,platform:{http_proxy:{enabled:false}}}
+      auto_route:true,strict_route:false,platform:{http_proxy:{enabled:false}}}
   ];
   const outs=[];
   if(grps.length){
@@ -4337,77 +4625,68 @@ function buildSing(list,opt){
       const members=gr.members.slice();
       if(!members.length) return;
       if(gr.type==='url-test') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members},AUTO_GROUP_SING));
-      else if(gr.type==='fallback') outs.push({type:'urltest',tag:gr.name,outbounds:members,interrupt_exists_connection:true,url:AUTO_GROUP_SING.url,interval:AUTO_GROUP_SING.interval});
-      else if(gr.type==='load-balance') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members,interrupt_exists_connection:true},AUTO_GROUP_SING));
+      else if(gr.type==='fallback') outs.push({type:'urltest',tag:gr.name,outbounds:members,interrupt_exist_connections:true,url:AUTO_GROUP_SING.url,interval:AUTO_GROUP_SING.interval});
+      else if(gr.type==='load-balance') outs.push(Object.assign({type:'urltest',tag:gr.name,outbounds:members,interrupt_exist_connections:true},AUTO_GROUP_SING));
       else outs.push({type:'selector',tag:gr.name,outbounds:gr.name===grps[0].name?uniq(members.concat(['direct'])):members,default:members[0]});
     });
   } else {
     outs.push({type:'selector',tag:'节点选择',outbounds:names.slice(),default:names[0]});
   }
   outs.push({type:'direct',tag:'direct'});
-  outs.push({type:'block',tag:'block'});
-  outs.push({type:'dns',tag:'dns-out'});
   list.forEach(n=>{ const o=node2sing(n); if(o) outs.push(o); });
   const rules=[
     {action:'sniff'},
-    {action:'route',outbound:'dns-out',protocol:['dns']},
-    {action:'route',outbound:'direct',rule_set:'private'},
+    {action:'hijack-dns',protocol:'dns'},
+    {action:'route',outbound:'direct',ip_is_private:true},
     {action:'route',outbound:'direct',clash_mode:'Direct'},
     {action:'route',outbound:mainTag,clash_mode:'Proxy'},
-    {action:'route',outbound:'block',protocol:['quic']},
+    {action:'reject',protocol:'quic'},
   ];
-  if(opt.rule&&opt.geo){
+  const rs=[];
+  if(useRules){
+    rules.push({action:'reject',rule_set:'geosite-ads'});
     rules.push({action:'route',outbound:'direct',rule_set:'geoip-cn'});
     rules.push({action:'route',outbound:'direct',rule_set:'geosite-cn'});
+    rs.push({tag:'geosite-ads',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-category-ads-all.srs',download_detour:'direct'});
+    rs.push({tag:'geoip-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs',download_detour:'direct'});
+    rs.push({tag:'geosite-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-cn.srs',download_detour:'direct'});
   }
-  rules.push({action:'route',outbound:mainTag});
-  const rs=[{tag:'private',type:'remote',format:'binary',
-    url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip_private.srs',download_detour:'direct'}];
-  if(opt.rule&&opt.geo){
-    rs.push({tag:'geoip-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip_cn.srs',download_detour:'direct'});
-    rs.push({tag:'geosite-cn',type:'remote',format:'binary',url:'https://testingcf.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite_category-cn.srs',download_detour:'direct'});
-  }
+  const dnsRules=[
+    {action:'route',server:'local',clash_mode:'Direct'}
+  ];
+  if(useRules) dnsRules.push({action:'route',server:'local',rule_set:'geosite-cn'});
   const cfg=clean({
     log:{level:'info',timestamp:true},
     dns:{
       servers:[
-        {tag:'remote',address:'https://dns.cloudflare.com/dns-query',detour:mainTag,strategy:'prefer_ipv4'},
-        {tag:'local',address:'https://dns.alidns.com/dns-query',detour:'direct',strategy:'prefer_ipv4'},
-        {tag:'localhost',address:'local',detour:'direct'}
+        {tag:'remote',address:'https://dns.cloudflare.com/dns-query',address_resolver:'local',detour:mainTag,strategy:'prefer_ipv4'},
+        {tag:'local',address:'https://223.5.5.5/dns-query',detour:'direct',strategy:'prefer_ipv4'}
       ],
-      rules:[
-        {action:'route',server:'local',clash_mode:'Direct'},
-        {action:'route',server:'local',outbound:'direct'},
-        {action:'route',server:'local',query_type:['HTTPS']}
-      ],
+      rules:dnsRules,
       final:'remote', independent_cache:true, disable_cache:false
     },
     inbounds:obs, outbounds:outs,
-    route:{rules, final:mainTag, auto_detect_interface:true, max_open_files:10240,
-      sniff:{override_destination:true}, rule_set:rs},
-    experimental:{cache:{enabled:true},
-      clash_api:{external_controller:'127.0.0.1:9097',external_ui:'ui',
-        external_ui_download_url:'https://github.com/zephyruso/zashboard/releases/latest/download/dist.zip',
-        mode:'rule'}}
+    route:{rules, final:mainTag, auto_detect_interface:true, rule_set:rs.length?rs:undefined},
+    experimental:{cache_file:{enabled:true}}
   });
   return JSON.stringify(cfg,null,2);
 }
-const AUTO_GROUP_SING={url:'http://www.gstatic.com/generate_204',interval:'3m'};
+const AUTO_GROUP_SING={url:'http://www.gstatic.com/generate_204',interval:'1h'};
 
 /* ================= Surge ================= */
 function buildSurge(list,opt){
   opt=opt||{};
-  const g=groupNodes(list,{...opt,groups:opt.groups||'region'});
+  const g=groupNodes(list,opt);
   const L=[], names=list.map(n=>n.name);
   L.push('[General]');
   L.push('skip-proxy = 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10, 172.25.0.0/16, 127.0.0.1, localhost, *.local, *.crashlytics.com');
   L.push('allow-wifi-access = false'); L.push('ipv6 = false');
   L.push('enhanced-mode-by-rule = false'); L.push('show-error-page-for-reject = true');
-  L.push('all-hybrid = false'); L.push('http-api = 1');
+  L.push('all-hybrid = false');
+  // Keep local management API disabled unless a future UI offers authenticated opt-in.
   L.push('test-timeout = 5'); L.push('internet-test-url = http://cp.baidu.com/');
   L.push('proxy-test-url = http://www.gstatic.com/generate_204');
   L.push('hijack-dns = *:53'); L.push('dns-server = 223.5.5.5, 119.29.29.29, system');
-  L.push('skip-proxy = 127.0.0.1');
   L.push('');
   L.push('[Proxy]');
   list.forEach(n=>{ const s=node2surge(n); if(s) L.push(n.name+' = '+s); });
@@ -4417,21 +4696,23 @@ function buildSurge(list,opt){
     const t=gr.type==='url-test'?'url-test':(gr.type==='fallback'?'fallback':'select');
     const body=gr.members.join(', ');
     if(t==='select') L.push(`${gr.name} = select, ${body}`);
-    else L.push(`${gr.name} = ${t}, ${body}, url=http://www.gstatic.com/generate_204, interval=300, tolerance=50${t==='fallback'?', timeout=5':''}`);
+    else L.push(`${gr.name} = ${t}, ${body}, url=http://www.gstatic.com/generate_204, interval=3600, tolerance=50${t==='fallback'?', timeout=5':''}`);
   });
   const mainName=g.groups.length?g.groups[0].name:'DIRECT';
   L.push(`🐟 漏网之鱼 = select, ${mainName}, DIRECT, REJECT-DROP`);
   L.push('');
   L.push('[URL Rewrite]'); L.push('');
   L.push('[Header Rewrite]'); L.push('');
-  L.push('[MITM]'); L.push('skip-certificate-check = 1'); L.push('hostname = *.googlevideo.com'); L.push('');
+  // Do not weaken TLS verification or enable MITM by default.
   L.push('[Rule]');
-  L.push('AND,((PROTOCOL,UDP),(DST-PORT,443)),REJECT-NO-DROP');
-  L.push('COUNTRY,US,🇺🇸 美国');
-  L.push('GEOSITE,CATEGORY_ADS_ALL,REJECT-DROP');
-  L.push('GEOSITE,PRIVATE,DIRECT');
-  L.push('GEOSITE,GEOSITE-CN,DIRECT');
-  L.push('GEOIP,CN,DIRECT');
+  if(opt.rule){
+    L.push('AND,((PROTOCOL,UDP),(DST-PORT,443)),REJECT-NO-DROP');
+    if(g.order.includes('🇺🇸 美国')) L.push('COUNTRY,US,🇺🇸 美国');
+    L.push('GEOSITE,CATEGORY_ADS_ALL,REJECT-DROP');
+    L.push('GEOSITE,PRIVATE,DIRECT');
+    L.push('GEOSITE,GEOSITE-CN,DIRECT');
+    L.push('GEOIP,CN,DIRECT');
+  }
   L.push(`FINAL,🐟 漏网之鱼`);
   return L.join('\n')+'\n';
 }
@@ -4463,14 +4744,14 @@ function node2surge(n){
 /* ================= Quantumult X ================= */
 function buildQX(list,opt){
   opt=opt||{};
-  const g=groupNodes(list,{...opt,groups:opt.groups||'region'});
+  const g=groupNodes(list,opt);
   const L=['[GENERAL]','filter_local = file:///etc/quantumult-x/filter.conf','dns_server = 114.114.114.114','dns_server = 223.5.5.5','fallback_dns_server = 1.1.1.1, 8.8.8.8','dns_exclusion_list = *.cmpassport.com, *.jegotrip.com.cn, *.local','']
     , names=list.map(n=>n.name);
   L.push('[SERVER_REMOTE]'); list.forEach(n=>{const s=node2qx(n); if(s) L.push(s);}); L.push('');
   L.push('[POLICY]');
   expandGroups(list,g).forEach(gr=>{
     const t=gr.type==='url-test'?'url-speed':(gr.type==='fallback'?'fall-speed':'static');
-    L.push(`${gr.name} = ${t}, ${gr.members.join(', ')}, expire-time=600, speed-timeout=5, default-policy=direct`);
+    L.push(`${gr.name} = ${t}, ${gr.members.join(', ')}, expire-time=3600, speed-timeout=5, default-policy=direct`);
   });
   L.push('🐟 漏网之鱼 = static, 🚀 节点选择, direct, reject'); L.push('');
   L.push('[FILTER_LOCAL]');
@@ -4500,240 +4781,319 @@ function buildV2Ray(list,opt){
   return list.map(node2uri).filter(Boolean).join('\n');
 }
 
-// Private deployment relay origin; keep this as the single source of truth.
-// Leave empty in the public build. Set this to your own HTTPS relay origin before deploying.
-const SELF_HOSTED_RELAY = '';
+// Filled by build.js only for an explicitly configured, same-origin HTTPS deployment.
+const CONFIGURED_RELAY_ORIGIN = "";
+const SELF_HOSTED_RELAY = CONFIGURED_RELAY_ORIGIN && globalThis.location?.origin === CONFIGURED_RELAY_ORIGIN
+  ? CONFIGURED_RELAY_ORIGIN : '';
+const RELAY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const DEFAULT_BROWSER_UA='clash-verge/v1.3.6';
+const PUBLIC_PROXY_MODES=new Set(['auto','allorigins','codetabs','corslol','jina','custom']);
+const SUBSCRIPTION_LIMIT=8*1024*1024;
+const RELAY_SETUP_HINT='此页面未绑定自建 relay；公开版没有托管中转。请按照部署文档配置同源 HTTPS 站点。';
 function dl(blob,name){
   const a=document.createElement('a'); const u=URL.createObjectURL(blob);
   a.href=u; a.download=name; document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(u); a.remove(); },800);
 }
 function $(id){ return document.getElementById(id); }
-const ONLINE_HEARTBEAT_MS=30000;
-const ONLINE_REQUEST_TIMEOUT_MS=5000;
-let onlineVisitorId='';
-let lastOnlineHeartbeat=0;
-function getOnlineVisitorId(){
-  if(onlineVisitorId)return onlineVisitorId;
-  const key='subconv-online-visitor-v1';
-  try{onlineVisitorId=localStorage.getItem(key)||'';}catch(_e){}
-  if(!/^[A-Za-z0-9_-]{16,64}$/.test(onlineVisitorId)){
-    const bytes=new Uint8Array(18);
-    if(globalThis.crypto?.getRandomValues)crypto.getRandomValues(bytes);
-    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
-    onlineVisitorId='v_'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-    try{localStorage.setItem(key,onlineVisitorId);}catch(_e){}
-  }
-  return onlineVisitorId;
-}
-async function sendOnlineHeartbeat(){
-  const status=$('online-status'); if(!status)return;
-  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),ONLINE_REQUEST_TIMEOUT_MS);
-  try{
-    const r=await fetch('/online/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:getOnlineVisitorId()}),cache:'no-store',credentials:'same-origin',signal:ctrl.signal});
-    if(!r.ok)throw Error('HTTP '+r.status);
-    const data=await r.json(); if(!Number.isInteger(data.online)||data.online<0)throw Error('invalid response');
-    status.classList.remove('unavailable');
-    status.innerHTML='👥 <span><strong>'+data.online+'</strong> 人在线</span>';
-    lastOnlineHeartbeat=Date.now();
-  }catch(_e){
-    status.classList.add('unavailable');
-    status.innerHTML='👥 <span>在线人数暂不可用</span>';
-  }finally{clearTimeout(timer);}
-}
-function startOnlinePresence(){
-  const cluster=$('online-status')?.closest('.status-cluster');
-  if(!/^https?:$/.test(location.protocol))return;
-  if(cluster)cluster.hidden=false;
-  sendOnlineHeartbeat();
-  setInterval(sendOnlineHeartbeat,ONLINE_HEARTBEAT_MS);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastOnlineHeartbeat>5000)sendOnlineHeartbeat();});
-  window.addEventListener('online',sendOnlineHeartbeat);
-}
 let SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
 function humanBytes(n){ if(n==null) return '未知'; const u=['B','KB','MB','GB','TB']; let x=Number(n)||0,i=0; while(x>=1024&&i<4){x/=1024;i++;} return (i?x.toFixed(2):Math.round(x))+' '+u[i]; }
 function renderMeta(){
   const m=SUB_META, has=m.upload||m.download||m.total||m.expire;
-  $('c-meta').style.display='block'; $('meta-source').textContent=has?'（响应头）':'（未提供流量信息）';
-  $('meta-stats').innerHTML=has ? `<span>上传 <b>${humanBytes(m.upload)}</b></span><span>下载 <b>${humanBytes(m.download)}</b></span><span>已用 <b>${humanBytes(m.used)}</b></span><span>剩余 <b>${humanBytes(m.remaining)}</b></span><span>到期 <b>${m.expire?new Date(m.expire*1000).toLocaleString():'未知'}</b></span>` : '<span>服务器未暴露 Subscription-Userinfo，节点转换仍可继续</span>';
+  $('c-meta').style.display='block'; $('meta-source').textContent=has?'（订阅提供的信息）':'（未提供流量信息）';
+  $('meta-stats').innerHTML=has ? `<span>上传 <b>${humanBytes(m.upload)}</b></span><span>下载 <b>${humanBytes(m.download)}</b></span><span>已用 <b>${humanBytes(m.used)}</b></span><span>剩余 <b>${humanBytes(m.remaining)}</b></span><span>到期 <b>${m.expire?new Date(m.expire*1000).toLocaleString():'未知'}</b></span>` : '<span>没有可用的订阅流量信息；仍可转换节点。</span>';
 }
 function parseUserinfo(v){
   const m={source:'Subscription-Userinfo',upload:0,download:0,total:0,expire:null};
-  String(v||'').split(/[;,&]/).forEach(p=>{const a=p.trim().split('='); if(a.length<2)return; const k=a[0].trim().toLowerCase().replace(/-/g,'_'), n=Number(a[1]); if(k==='expire')m.expire=n; else if(['upload','download','total'].includes(k))m[k]=n;});
+  String(v||'').split(/[;,&]/).forEach(p=>{
+    const [key,value]=p.trim().split('=');
+    const k=key.trim().toLowerCase().replace(/-/g,'_'), n=Number(value);
+    if(Number.isFinite(n)&&n>=0&&['expire','upload','download','total'].includes(k))m[k]=n;
+  });
   m.used=m.upload+m.download; m.remaining=m.total?Math.max(0,m.total-m.used):null; return m;
 }
-async function fetchText(url){
-  const mode=$('i-fetch').value, proxy=$('i-proxy').value.trim(), encoded=encodeURIComponent(url), ua=encodeURIComponent($('i-ua')?.value||'clash-verge/v1.3.6');
-  const candidates={
-    personal:SELF_HOSTED_RELAY?[SELF_HOSTED_RELAY+'/my-fetch?url='+encoded+'&ua='+ua]:[],
-    direct:[url],
-    allorigins:['https://api.allorigins.win/raw?url='+encoded],
-    codetabs:['https://api.codetabs.com/v1/proxy?quest='+encoded],
-    corslol:['https://api.cors.lol/?url='+encoded],
-    jina:['https://r.jina.ai/http://'+url.replace(/^https?:\/\//,'')],
-  };
-  let list;
-  if(mode==='custom'){
-    if(!proxy) throw Error('请输入自定义代理地址');
-    list=[proxy.replaceAll('{url}',encoded).replaceAll('{ua}',ua)];
-  } else if(mode==='auto'){
-    list=[].concat(candidates.direct,candidates.allorigins,candidates.codetabs,candidates.corslol,candidates.jina);
-  } else list=candidates[mode]||candidates.direct;
+function subscriptionUrl(text){
+  let u;
+  try{u=new URL(String(text||'').trim());}catch(_e){throw Error('请输入有效的 HTTP(S) 订阅链接。');}
+  if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error('订阅链接必须是 HTTP(S)，且不能包含内嵌用户名或密码。');
+  return u;
+}
+function confirmPublicProxyMode(mode){
+  if(!PUBLIC_PROXY_MODES.has(mode))return true;
+  return typeof window.confirm==='function'&&window.confirm(
+    '所选第三方代理将收到完整订阅链接，其中可能包含可访问你账户的凭据；它也可能保留该链接。\n\n只在信任该服务时继续。建议优先直连、用文件/粘贴，或使用自己的 relay。'
+  );
+}
+function relayFetch(path,{body,signal}={}){
+  if(!SELF_HOSTED_RELAY)throw Error(RELAY_SETUP_HINT);
+  const options={cache:'no-store',credentials:'same-origin',mode:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal};
+  if(body!==undefined)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return fetch(SELF_HOSTED_RELAY+path,options);
+}
+async function readSubscriptionBody(res){
+  if(Number(res.headers?.get('content-length'))>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+  if(!res.body?.getReader){
+    const text=await res.text();
+    if(new TextEncoder().encode(text).length>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+    return text;
+  }
+  const reader=res.body.getReader(), decoder=new TextDecoder(), parts=[];
+  let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>SUBSCRIPTION_LIMIT){await reader.cancel();throw Error('订阅大小超过 8 MiB。');}
+      parts.push(decoder.decode(value,{stream:true}));
+    }
+    return parts.join('')+decoder.decode();
+  }finally{reader.releaseLock();}
+}
+async function fetchRawSingleSource(rawUrl,uaStr,revision,mode){
+  const url=subscriptionUrl(rawUrl).href, encoded=encodeURIComponent(url), ua=uaStr||DEFAULT_BROWSER_UA;
+  const thirdParty={allorigins:'https://api.allorigins.win/raw?url='+encoded,codetabs:'https://api.codetabs.com/v1/proxy?quest='+encoded,corslol:'https://api.cors.lol/?url='+encoded,jina:'https://r.jina.ai/'+url};
+  let endpoints;
+  if(mode==='personal'){
+    if(!SELF_HOSTED_RELAY)throw Error(RELAY_SETUP_HINT);
+    endpoints=[null];
+  }else if(mode==='auto'){
+    endpoints=[url,...Object.values(thirdParty)];
+  }else if(mode==='custom'){
+    const template=$('i-proxy').value.trim();
+    if(!template.includes('{url}'))throw Error('自定义代理必须使用 {url} 占位符。');
+    const endpoint=subscriptionUrl(template.replaceAll('{url}',encoded).replaceAll('{ua}',encodeURIComponent(ua)));
+    if(endpoint.protocol!=='https:')throw Error('自定义代理必须使用 HTTPS。');
+    endpoints=[endpoint.href];
+  }else if(Object.hasOwn(thirdParty,mode))endpoints=[thirdParty[mode]];
+  else endpoints=[url];
   let last;
-  for(const u of list){
+  for(const endpoint of endpoints){
+    if(revision!==urlInputRevision)return null;
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),mode==='personal'?45000:20000);
     try{
-      const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),20000);
-      const r=await fetch(u,{signal:ctrl.signal}); clearTimeout(timer);
-      if(!r.ok) throw Error('HTTP '+r.status);
-      const h=r.headers.get('subscription-userinfo');
-      const text=await r.text();
-      const parsed=loadContent(text);
-      if(!parsed.n) throw Error(parsed.warn||'响应内容无法解析为节点');
-      if(h) SUB_META=parseUserinfo(h);
-      return text;
-    }catch(e){ last=e.name==='AbortError'?Error('请求超时'):e; }
+      const r=endpoint===null?await relayFetch('/my-fetch',{body:{url,ua},signal:ctrl.signal})
+        :await fetch(endpoint,{signal:ctrl.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+      if(!r.ok)throw Error(r.status===401&&endpoint===null?'请先通过自建站的访问验证。':'HTTP '+r.status);
+      const text=await readSubscriptionBody(r);
+      if(revision!==urlInputRevision)return null;
+      const parsed=parseSubscriptionText(text);
+      if(!parsed.nodes.length)throw Error(parsed.warn||'响应内容无法解析为节点');
+      const header=r.headers?.get('subscription-userinfo');
+      return {text,meta:header?parseUserinfo(header):null};
+    }catch(e){last=e.name==='AbortError'?Error('请求超时'):e;}
+    finally{clearTimeout(timer);}
   }
   throw last||Error('无法抓取订阅');
 }
-async function createRelay(btn){
-  const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
-  if(!url){$('msg').className='msg warn';$('msg').textContent='请先输入订阅 URL';return;}
-  if(!SELF_HOSTED_RELAY){$('msg').className='msg warn';$('msg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
-  const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
-  try{const r=await fetch(SELF_HOSTED_RELAY+'/my-create?url='+encodeURIComponent(url)+'&ua='+ua+'&tag='+tag);if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');$('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';$('msg').className='msg ok';$('msg').textContent='新的订阅链接已创建，客户端刷新该链接时会按当前标注模式改写节点名';}
-  catch(e){$('msg').className='msg err';$('msg').textContent='创建订阅链接失败：'+e.message;}
-  finally{btn.disabled=false;btn.textContent=old;}
+function setRelayFeedback(kind,text){
+  const el=$('relay-feedback');
+  if(!el)return;
+  el.hidden=!text; el.className='relay-feedback '+(kind||'notice'); el.textContent=text||'';
 }
-async function createFilteredRelay(btn){
-  const feedback=$('filtered-relay-feedback');
-  const announce=(kind,text)=>{if(feedback){feedback.hidden=false;feedback.className='relay-feedback '+kind;feedback.textContent=text;}};
-  const url=$('i-url').value.trim();
-  if(!url){announce('notice','还不能创建：请先在第①步填写订阅 URL。');return;}
-  if(!SELF_HOSTED_RELAY){announce('notice','此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。');return;}
-  if(!Array.isArray(MASTER)||!MASTER.length){announce('notice','还不能创建：请先解析订阅，等节点列表出现后再设置筛选。');return;}
-  const hidden=[];
-  for(const n of MASTER){
-    if(!FILTER.hidden[nodeKey(n)])continue;
-    hidden.push({protocol:String(n.protocol||''),server:String(n.server||''),port:String(n.port||''),name:String(n._orig||n.name||'')});
-  }
-  const filters={kw:String(FILTER.kw||''),drop_dup:!!FILTER.dropDup,hidden};
-  const filterJson=JSON.stringify(filters);
-  if(filterJson.length>6000){announce('notice','筛选规则太多：请减少手动删除项，优先改用关键词或复用去重。');return;}
-  if(!filters.kw.trim()&&!filters.drop_dup&&!hidden.length){announce('notice','还没有设置删减条件：请先填写关键词/协议/端口规则、开启复用去重，或手动删除至少一个节点。');return;}
-  if(hidden.length>300){announce('notice','手动删除项超过 300 个：请改用关键词或复用去重规则。');return;}
-  const q=new URLSearchParams({url,ua:$('i-ua').value||'clash-verge/v1.3.6',tag:(NAMETAG&&NAMETAG.mode)||'off',filters:filterJson});
-  if(q.toString().length>7000){announce('notice','创建请求太长：请减少手动删除项或缩短筛选词。');return;}
-  const old=btn.textContent;btn.disabled=true;btn.textContent='创建中…';
-  announce('pending','正在联系中转服务器创建链接，请稍候…');
+async function relayJson(path,body){
+  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),30000);
   try{
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
-    let r;try{r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q.toString(),{signal:ctrl.signal,cache:'no-store'});}finally{clearTimeout(timer);}
-    if(!r.ok){let msg='HTTP '+r.status;try{const d=await r.json();if(d.error)msg=d.error;}catch(_e){}throw Error(msg);}
-    const d=await r.json();if(!d.id)throw Error('服务器未返回链接 ID');
-    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id;$('relay-result').style.display='block';
-    announce('success','✅ 创建成功！已保存当前筛选规则。下面的链接每次被客户端刷新时都会重新抓取并筛选最新订阅。');
-    $('relay-result').scrollIntoView({behavior:'smooth',block:'nearest'});
-  }catch(e){
-    const reason=e.name==='AbortError'?'请求超时（30 秒）；请检查网络后重试。':e.message;
-    announce('error','❌ 创建失败：'+reason+'（没有生成可用链接）');
-  }finally{btn.disabled=false;btn.textContent=old;}
+    const r=await relayFetch(path,{body,signal:ctrl.signal});
+    if(r.status===401)throw Error('请先通过自建站的访问验证。');
+    if(r.status===404){const e=Error('没有找到中转链接或端点。');e.status=404;throw e;}
+    if(!r.headers?.get('content-type')?.toLowerCase().startsWith('application/json'))throw Error('服务未返回 JSON，请检查自建站路由（HTTP '+r.status+'）。');
+    const data=await r.json();
+    if(!r.ok)throw Error(typeof data?.error==='string'?data.error:'HTTP '+r.status);
+    return data;
+  }catch(e){if(e.name==='AbortError')throw Error('请求超时，请检查自建中转。');throw e;}
+  finally{clearTimeout(timer);}
 }
-function copyRelay(){const v=$('relay-url').value;if(v)copyText(v);}
-async function createConvertedRelay(btn){
-  const url=$('i-url').value.trim(), ua=encodeURIComponent($('i-ua').value||'clash-verge/v1.3.6'), tag=encodeURIComponent((NAMETAG&&NAMETAG.mode)||'off');
-  const selected=[...document.querySelectorAll('#fmts .choice.on')].map(x=>x.dataset.f).filter(x=>['clash','singbox','v2ray'].includes(x));
-  if(!url){$('gmsg').className='msg warn';$('gmsg').textContent='请先在 URL 输入页填写订阅地址';return;}
-  if(!SELF_HOSTED_RELAY){$('gmsg').className='msg warn';$('gmsg').textContent='此开源版未绑定公共中转；请部署自己的 relay 后设置 SELF_HOSTED_RELAY。';return;}
-  if(selected.length!==1){$('gmsg').className='msg warn';$('gmsg').textContent='转换订阅链接只能选择一种 Clash、sing-box 或 v2ray 格式';return;}
-  const options={}; document.querySelectorAll('#opts .choice.on').forEach(x=>options[x.dataset.o]=true);
-  const target=selected[0]==='v2ray'?'uri':selected[0]; const old=btn.textContent; btn.disabled=true; btn.textContent='正在创建…';
-  try{
-    const q='url='+encodeURIComponent(url)+'&ua='+ua+'&tag='+tag+'&target='+encodeURIComponent(target)+'&options='+encodeURIComponent(JSON.stringify(options));
-    const r=await fetch(SELF_HOSTED_RELAY+'/my-create?'+q); if(!r.ok)throw Error('HTTP '+r.status);
-    const d=await r.json(); if(!d.id)throw Error('服务器未返回链接 ID');
-    $('relay-url').value=SELF_HOSTED_RELAY+'/sub/'+d.id; $('relay-result').style.display='block';
-    $('gmsg').className='msg ok'; $('gmsg').textContent='转换订阅已创建，客户端刷新时会重新抓取并转换';
-  }catch(e){$('gmsg').className='msg err';$('gmsg').textContent='创建转换订阅失败：'+e.message;}
-  finally{btn.disabled=false;btn.textContent=old;}
+function showRelayResult(url){
+  $('relay-url').value=url;
+  $('relay-result').hidden=false;
+  $('relay-qr').innerHTML=''; $('relay-qr').style.display='none'; $('relay-qr-down').style.display='none';
+  $('relay-result').scrollIntoView?.({behavior:'smooth',block:'nearest'});
+}
+function copyRelay(){
+  const url=$('relay-url').value;
+  if(url)copyText(url,ok=>setRelayFeedback(ok?'success':'notice',ok?'已复制订阅链接。':'复制失败，请从上方输入框手动复制。'));
 }
 function showNodes(){
   $('c-nodes').style.display='block';
-  const rm=(typeof FILTER_APPLIED!=='undefined'&&FILTER_APPLIED.removed)?FILTER_APPLIED.removed.length:0;
-  $('cnt').textContent=NODES.length+' 个节点'+(rm?('（已删 '+rm+'）'):'');
+  const rm=FILTER_APPLIED.removed?.length||0;
+  $('cnt').textContent=NODES.length+' 个节点'+(rm?'（已删 '+rm+'）':'');
   $('nodes').innerHTML=NODES.map((n,i)=>`<div class="node"><div class="node-row"><div><b>${esc(n.name)}</b><small>${esc(n._orig&&n._orig!==n.name?n._orig+' · ':'')}${esc(n.protocol)} · ${esc(n.server)}:${esc(n.port)}</small></div><button type="button" class="node-x" title="删除此节点" onclick="toggleNodeHidden(${i})">✕</button></div></div>`).join('');
-  const cf=$('c-filter'); if(cf) cf.style.display=(typeof MASTER!=='undefined'&&MASTER.length)?'block':'none';
-  if(typeof renderFilterPanels==='function') renderFilterPanels();
+  $('c-filter').style.display=MASTER.length?'block':'none';
+  renderFilterPanels();
 }
 let urlInputRevision=0;
 function resetUrlResults(){
+  LAST_PARSED_RELAY_SCOPE='';
   urlInputRevision++;
-  NODES.length=0;
-  if(typeof MASTER!=='undefined') MASTER.length=0;
-  if(typeof FILTER_APPLIED!=='undefined') FILTER_APPLIED={kept:[],removed:[],groups:[]};
-  const _cf=$('c-filter'); if(_cf) _cf.style.display='none';
+  if(typeof clearFilterDebounce==='function')clearFilterDebounce();
+  NODES.length=0; MASTER.length=0;
+  FILTER_APPLIED={kept:[],removed:[],groups:[],pinned:[]};
   SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
-  $('c-nodes').style.display='none'; $('c-meta').style.display='none';
-  $('nodes').innerHTML=''; $('cnt').textContent=''; $('msg').textContent=''; $('msg').className='msg';
-  $('outputs').innerHTML=''; $('empty-out').style.display='block'; $('gmsg').textContent=''; $('gmsg').className='msg';
+  for(const id of ['c-filter','c-nodes','c-meta'])$(id).style.display='none';
+  for(const id of ['nodes','cnt','msg','outputs','gmsg'])$(id).textContent='';
+  $('msg').className=$('gmsg').className='msg'; $('empty-out').style.display='block';
+  if(!ACTIVE_RELAY_EDIT){$('relay-result').hidden=true;$('relay-url').value='';setRelayFeedback('','');}
+  updateMergeBadge();
 }
 async function run(){
-  const revision=urlInputRevision, inputUrl=$('i-url').value.trim(), tab=document.querySelector('.tab.on')?.dataset.t;
-  $('loading').style.display='block'; $('msg').textContent=''; SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null};
-  try{let text='';
-    if(tab==='url') text=await fetchText(inputUrl);
-    else if(tab==='file'){const f=$('i-file').files[0]; if(!f)throw Error('请选择文件'); text=await f.text();}
-    else text=$('i-text').value;
-    if(tab==='url' && revision!==urlInputRevision) return;
-    const r=loadContent(text); if(!r.n)throw Error(r.warn||'无法解析订阅');
-    $('msg').textContent=`${r.format}，母本 ${r.master||r.n} 个节点`+(r.removed?`；已按记录删除 ${r.removed} 个，生效 ${r.n} 个`:(r.restored?'；沿用上次删减规则':'，解析到 '+r.n+' 个节点'));
+  if($('btn-run').disabled)return;
+  const revision=++urlInputRevision, tab=currentTab();
+  $('btn-run').disabled=true; $('loading').style.display='block'; $('msg').textContent='';
+  SUB_META={source:'browser',upload:0,download:0,total:0,expire:null,used:0,remaining:null,title:null};
+  try{
+    let r;
+    if(tab==='url'){
+      const sources=getActiveSources(), mode=$('i-fetch').value;
+      if(!sources.length)throw Error('请输入订阅 URL');
+      if(!confirmPublicProxyMode(mode))throw Error('已取消；订阅链接未发送。');
+      if(sources.length>=2){
+        const merged=await fetchMergedSubscriptions(sources,revision,mode);
+        if(!merged||revision!==urlInputRevision)return;
+        r=merged.parsed;
+      }else{
+        const one=await fetchRawSingleSource(sources[0].url,sources[0].ua,revision,mode);
+        if(!one||revision!==urlInputRevision)return;
+        if(one.meta)SUB_META=one.meta;
+        r=loadContent(one.text);
+      }
+    }else{
+      let text;
+      if(tab==='file'){
+        const file=$('i-file').files[0];
+        if(!file)throw Error('请选择文件');
+        if(file.size>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+        text=await file.text();
+      }else text=$('i-text').value;
+      if(revision!==urlInputRevision)return;
+      if(text.length>SUBSCRIPTION_LIMIT||new TextEncoder().encode(text).length>SUBSCRIPTION_LIMIT)throw Error('订阅大小超过 8 MiB。');
+      r=loadContent(text);
+    }
+    if(!r.n&&!r.master)throw Error(r.warn||'无法解析订阅');
+    LAST_PARSED_RELAY_SCOPE=relayParseScope();
+    restoreRelayFilterSnapshot();
+    r.n=NODES.length;
+    const failed=r.failedSources||[];
+    $('msg').className='msg '+(failed.length||!r.n?'warn':'ok');
+    $('msg').textContent=`${r.format}，母本 ${r.master||r.n} 个节点；生效 ${r.n} 个`+(failed.length?'；'+failed.length+' 个订阅源失败（'+failed.map(s=>s.label).slice(0,3).join('、')+'）':'');
     showNodes(); renderMeta();
-  }catch(e){if(!(tab==='url' && revision!==urlInputRevision)){$('msg').textContent='错误：'+e.message; $('c-nodes').style.display='none';}} finally{$('loading').style.display='none';}
+  }catch(e){if(revision===urlInputRevision){
+    $('msg').className='msg err'; $('msg').textContent='错误：'+e.message;
+  }}finally{$('btn-run').disabled=false;$('loading').style.display='none';}
 }
-const GENERATED={}; let genSeq=0;
-function copyText(text){ navigator.clipboard?.writeText(text).then(()=>{ $('gmsg').className='msg ok'; $('gmsg').textContent='已复制到剪贴板'; }).catch(()=>{ $('gmsg').className='msg warn'; $('gmsg').textContent='复制失败，请使用预览框手动复制'; }); }
+function copyText(text,onResult){
+  const done=ok=>{
+    if(typeof onResult==='function')return onResult(ok);
+    const g=$('gmsg'); g.className=ok?'msg ok':'msg warn';
+    g.textContent=ok?'已复制到剪贴板':'复制失败，请从预览框手动复制';
+  };
+  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>done(true),()=>done(false));return;}
+  const ta=document.createElement('textarea'); ta.value=String(text); ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta);
+  try{ta.select();done(Boolean(document.execCommand('copy')));}catch(_e){done(false);}finally{ta.remove();}
+}
 function addResult(out,label,name,type,data){
   const card=document.createElement('div'); card.className='result-card';
   const head=document.createElement('div'); head.className='result-head'; head.innerHTML='<span><b>'+label+'</b><small> · '+name+' · '+new Blob([data]).size+' B</small></span>';
   const actions=document.createElement('div'); actions.className='result-actions';
   const pre=document.createElement('pre'); pre.className='preview'; pre.textContent=data;
-  [['⬇️ 下载',()=>dl(new Blob([data],{type}),name)],['📋 复制',()=>copyText(data)],['👁️ 预览',()=>pre.classList.toggle('show')]].forEach(([text,fn])=>{const b=document.createElement('button');b.className='btn btn-line mini';b.textContent=text;b.onclick=fn;actions.appendChild(b);});
+  [['⬇️ 下载',()=>dl(new Blob([data],{type}),name)],['📋 复制',()=>copyText(data)],['👁️ 预览',()=>pre.classList.toggle('show')]].forEach(([text,fn])=>{const b=document.createElement('button');b.type='button';b.className='btn btn-line mini';b.textContent=text;b.onclick=fn;actions.appendChild(b);});
   card.append(head,actions,pre); out.appendChild(card);
 }
 function gen(){
-  const gmsg=$('gmsg'); if(!NODES.length){gmsg.className='msg err';gmsg.textContent='请先解析订阅';return;}
+  const gmsg=$('gmsg'); if(!NODES.length){gmsg.className='msg err';gmsg.textContent='请先解析订阅并至少保留一个节点';return;}
   const selected=[...document.querySelectorAll('#fmts .choice.on')]; if(!selected.length){gmsg.className='msg warn';gmsg.textContent='请至少选择一种输出格式';return;}
-  const opt={}; document.querySelectorAll('#opts .choice.on').forEach(x=>opt[x.dataset.o]=true); const out=$('outputs'); out.innerHTML='';
+  const opt={}; document.querySelectorAll('#opts .choice.on').forEach(x=>opt[x.dataset.o]=true); const out=$('outputs'); out.textContent='';
   const defs={clash:['Clash Meta','config.yaml','text/yaml'],singbox:['sing-box','config.json','application/json'],v2ray:['v2ray 订阅','v2ray.txt','text/plain'],surfboard:['Surge','surge.conf','text/plain'],qx:['Quantumult X','quantumult-x.conf','text/plain']};
   selected.forEach(x=>{const f=x.dataset.f,d=defs[f];let data=f==='clash'?buildClash(NODES,opt):f==='singbox'?buildSing(NODES,opt):f==='v2ray'?b64e(buildV2Ray(NODES,opt)):f==='surfboard'?buildSurge(NODES,opt):buildQX(NODES,opt);if(f==='clash'&&(SUB_META.upload||SUB_META.download||SUB_META.total||SUB_META.expire))data='# Subscription-Userinfo: upload='+SUB_META.upload+'; download='+SUB_META.download+'; total='+SUB_META.total+'; expire='+(SUB_META.expire||0)+'\n'+data;addResult(out,d[0],d[1],d[2],data);});
-  addResult(out,'订阅信息','subscription-meta.json','application/json',JSON.stringify({...SUB_META,node_count:NODES.length},null,2)); $('empty-out').style.display='none';gmsg.className='msg ok';gmsg.textContent='已生成 '+selected.length+' 个配置，可下载、复制或预览';$('result-card').scrollIntoView({behavior:'smooth',block:'start'});
+  addResult(out,'订阅信息','subscription-meta.json','application/json',JSON.stringify({...SUB_META,node_count:NODES.length},null,2));
+  $('empty-out').style.display='none';gmsg.className='msg ok';gmsg.textContent='已生成 '+selected.length+' 个配置，可下载、复制或预览';$('result-card').scrollIntoView?.({behavior:'smooth',block:'start'});
 }
-/* ================= 演示数据 ================= */
-function loadDemo(){ const uris=['vless://11111111-2222-3333-4444-555555555555@hk01.example.com:54183?encryption=none&security=reality&type=tcp&sni=demo.example.com&pbk=wfREB0000000000000000000000000000000000000000000000&sid=9480bd1f859c1e#HK01-Demo','vmess://'+b64e(JSON.stringify({v:'2',ps:'US01-WS-Demo',add:'us.example.com',port:'443',id:'b2c3d4e5-f6a7-8901-bcde-f12345678901',net:'ws',path:'/vmess',tls:'tls'}))]; switchTab('text'); $('i-text').value=uris.join('\n'); run(); }
-function switchTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));$('p-'+t).classList.add('on');}
-window.addEventListener('DOMContentLoaded',()=>{startOnlinePresence();document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));document.querySelectorAll('.choice').forEach(x=>x.onclick=()=>{if(x.dataset.nt){document.querySelectorAll('#nametag-mode .choice').forEach(y=>{const on=y===x;y.classList.toggle('on',on);y.setAttribute('aria-pressed',String(on));});NAMETAG.mode=x.dataset.nt;NAMETAG.markDup=x.dataset.nt!=='off';refreshNameTags();return;}if(x.dataset.fd){toggleDupDrop();return;}const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));});$('i-url').addEventListener('input',resetUrlResults);$('i-fetch').onchange=()=>{const custom=$('i-fetch').value==='custom';$('i-proxy').style.display=custom?'block':'none';$('custom-hint').style.display=custom?'block':'none';$('ua-hint').textContent=custom?'自定义代理 URL 支持 {url}（订阅地址）和 {ua}（所选客户端 UA）两个占位符；代理服务需负责转发 UA。':'我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可切换 Clash Meta、Clash Verge、v2rayN 或 sing-box 后重试。';};const u=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');if(u){switchTab('url');$('i-url').value=u;}});
+function loadDemo(){
+  switchTab('text');
+  $('i-text').value='trojan://synthetic-demo@hk01.example.com:443#HK-Demo\nss://'+b64e('aes-128-gcm:synthetic-demo')+'@us.example.com:443#US-Demo';
+  run();
+}
+function switchTab(t){
+  if(currentTab()!==t)resetUrlResults();
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.t===t));
+  document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on')); $('p-'+t).classList.add('on');
+}
+function applyNameTagSelection(mode,refresh=true){
+  NAMETAG.mode=['off','host','ip','port'].includes(mode)?mode:'off'; NAMETAG.markDup=NAMETAG.mode!=='off';
+  document.querySelectorAll('#nametag-mode .choice').forEach(btn=>{
+    const on=btn.dataset.nt===NAMETAG.mode; btn.classList.toggle('on',on); btn.setAttribute('aria-pressed',String(on));
+  });
+  if(refresh)refreshNameTags();
+}
+window.addEventListener('DOMContentLoaded',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>switchTab(x.dataset.t));
+  document.querySelectorAll('.choice').forEach(x=>{
+    if(x.id==='merge-prefix-toggle')return;
+    x.onclick=()=>{
+      if(x.dataset.nt){applyNameTagSelection(x.dataset.nt);return;}
+      if(x.dataset.fd){toggleDupDrop();return;}
+      const on=!x.classList.contains('on');x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on));
+    };
+  });
+  for(const id of ['i-url','i-url-name','i-text'])$(id).addEventListener('input',resetUrlResults);
+  for(const id of ['i-ua','i-file'])$(id).addEventListener('change',resetUrlResults);
+  $('i-proxy').addEventListener('input',resetUrlResults);
+  $('i-fetch').onchange=()=>{
+    const mode=$('i-fetch').value, custom=mode==='custom';
+    $('i-proxy').style.display=$('custom-hint').style.display=custom?'block':'none';
+    $('ua-hint').textContent=mode==='personal'?'仅自建服务器会转发这里选定的 UA。':'直连使用浏览器自身的 UA；第三方代理是否转发 UA 由其实现决定。';
+    resetUrlResults();
+  };
+  $('i-fetch').querySelector('option[value="personal"]').disabled=!SELF_HOSTED_RELAY;
+  $('public-relay-controls').hidden=!SELF_HOSTED_RELAY;
+  $('relay-setup').hidden=!!SELF_HOSTED_RELAY;
+  $('btn-converted-relay').disabled=!SELF_HOSTED_RELAY;
+  renderMergeSources(); renderRelayHistory(); publicRenderEdit();
+  const url=new URLSearchParams(location.search).get('url')||new URLSearchParams(location.search).get('sub');
+  if(url&&url.length<=4096){try{$('i-url').value=subscriptionUrl(url).href;}catch(_e){}}
+});
 
 /* ================= 二维码（纯前端本地生成） =================
  * 依赖 vendor/qrcode.js（Kazuhiko Arase 的 qrcode-generator，MIT License）。
  * 二维码在本机生成，不把订阅链接（含密钥）发送给任何第三方服务。
  */
-function qrCellSize(text){
-  const len=(text||'').length;
-  let size=4;                       // 默认版本 4 足够 126 字符（纠错 M）
-  if(len>126) size=6;               // 版本 6 可到 208 字符
-  if(len>208) size=8;               // 版本 8 可到 330 字符
-  if(len>330) size=10;              // 版本 10 可到 488 字符
-  return Math.min(size,40);
-}
 function qrTypeNumber(text){
-  const cells=qrCellSize(text);
-  return cells===40?40:(cells-1)*4+1;
+  const s=String(text||'');
+  if(typeof qrcode==='function' && s){
+    try{
+      const qr=qrcode(0,'M');
+      qr.addData(s); qr.make();
+      const ver=Math.round((qr.getModuleCount()-17)/4);
+      if(ver>=1 && ver<=40) return ver;
+    }catch(_e){}
+  }
+  const bytes=unescape(encodeURIComponent(s)).length;
+  if(bytes<=14) return 1;
+  if(bytes<=26) return 2;
+  if(bytes<=42) return 3;
+  if(bytes<=62) return 4;
+  if(bytes<=84) return 5;
+  if(bytes<=106) return 6;
+  if(bytes<=152) return 8;
+  if(bytes<=213) return 10;
+  if(bytes<=330) return 13;
+  return 40;
+}
+function qrCellSize(text){
+  return qrTypeNumber(text);
 }
 function makeQRCanvas(text,px){
   if(typeof qrcode!=='function'||!text) return null;
-  const qr=qrcode(qrTypeNumber(text),'M');
-  if(!qr) return null;
-  qr.addData(text); qr.make();
-  const mod=qr.getModuleCount(), n=qr.getModuleCount()+8, s=Math.ceil(px/n);
+  let qr;
+  try{
+    qr=qrcode(0,'M');
+    if(!qr) return null;
+    qr.addData(String(text)); qr.make();
+  }catch(_e){
+    return null;
+  }
+  const mod=qr.getModuleCount(), n=mod+8, s=Math.ceil((px||240)/n);
   if(n<=0||mod<=0) return null;
   const cv=document.createElement('canvas');
   cv.width=s*n; cv.height=s*n;
@@ -4757,37 +5117,679 @@ function downQRBlob(text){
   return cv && cv.toDataURL('image/png');
 }
 function downloadQR(note,text){
-  const ok=0, bad='';
   const data=downQRBlob(text);
-  if(!data){ const m=$('msg'); if(m){m.className='msg err';m.textContent='二维码生成失败';} return; }
+  if(!data){
+    if(typeof setRelayFeedback==='function') setRelayFeedback('error','二维码生成失败（链接过长或不支持）');
+    else { const m=$('msg'); if(m){m.className='msg err';m.textContent='二维码生成失败';} }
+    return;
+  }
   const a=document.createElement('a');
   a.href=data; a.download=(note||'subscription')+'-qrcode.png';
   document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),900);
 }
 function showRelayQR(){
-  const url=$('relay-url').value.trim();
-  if(!url){$('msg').className='msg warn';$('msg').textContent='请先生成订阅链接';return;}
+  const url=($('relay-url')&&$('relay-url').value||'').trim();
+  if(!url){
+    if(typeof setRelayFeedback==='function') setRelayFeedback('notice','请先生成订阅链接');
+    else { const m=$('msg'); if(m){m.className='msg warn';m.textContent='请先生成订阅链接';} }
+    return;
+  }
   showQR('relay-qr',url);
-  $('relay-qr-down').style.display='inline-block';
+  const down=$('relay-qr-down'); if(down) down.style.display='inline-block';
 }
 function downloadRelayQR(){
-  const url=$('relay-url').value.trim();
-  if(!url){$('msg').className='msg warn';$('msg').textContent='请先生成订阅链接';return;}
+  const url=($('relay-url')&&$('relay-url').value||'').trim();
+  if(!url){
+    if(typeof setRelayFeedback==='function') setRelayFeedback('notice','请先生成订阅链接');
+    else { const m=$('msg'); if(m){m.className='msg warn';m.textContent='请先生成订阅链接';} }
+    return;
+  }
   downloadQR('subconv-subscription',url);
 }
+/* Anonymous, same-origin relay management. Nothing synchronizes local history. */
+const PUBLIC_ANON_HISTORY_KEY='subconv_relay_history_v1_public';
+const PUBLIC_ANON_HISTORY_MAX=30;
+const PUBLIC_RELAY_MODES={full:'全量',filtered:'筛选',converted:'转换'};
+const PUBLIC_RELAY_TARGETS=['clash','singbox','uri'];
+const PUBLIC_RELAY_OPTIONS=['region','test','rule','lan'];
+let PUBLIC_ANON_HISTORY=[];
+let ACTIVE_RELAY_EDIT=null;
+let LAST_PARSED_RELAY_SCOPE='';
+function publicRelayUrl(raw){
+  const u=subscriptionUrl(raw);
+  if(!SELF_HOSTED_RELAY||u.origin!==SELF_HOSTED_RELAY||!/^\/sub\/[A-Za-z0-9_-]{1,128}$/.test(u.pathname))
+    throw Error('仅支持当前自建站生成的 /sub/<id> 中转链接。');
+  u.hash='';
+  return u;
+}
+function publicNormalizeRecord(raw){
+  try{
+    const id=typeof raw?.id==='string'?raw.id:'';
+    if(!RELAY_ID_RE.test(id))return null;
+    const relayUrl=publicRelayUrl(raw.relayUrl);
+    if(relayUrl.pathname!=='/sub/'+id)return null;
+    relayUrl.search='';
+    const sources=Array.isArray(raw.sources)&&raw.sources.length>=2?raw.sources.slice(0,MAX_MERGE_SOURCES).map(s=>({url:subscriptionUrl(s.url).href,name:sanitizeSourceNameJS(s.name),ua:String(s.ua||'').slice(0,128)})):null;
+    return {
+      id,relayUrl:relayUrl.href,manageToken:typeof raw.manageToken==='string'&&RELAY_ID_RE.test(raw.manageToken)?raw.manageToken:'',
+      mode:Object.hasOwn(PUBLIC_RELAY_MODES,raw.mode)?raw.mode:'full',label:String(raw.label||'').trim().slice(0,40)||'订阅',
+      url:raw.url?subscriptionUrl(raw.url).href:'',sources,prefix:raw.prefix!==false,ua:String(raw.ua||DEFAULT_BROWSER_UA).slice(0,128),
+      tag:['off','host','ip','port'].includes(raw.tag)?raw.tag:'off',target:PUBLIC_RELAY_TARGETS.includes(raw.target)?raw.target:'',
+      options:Object.fromEntries(PUBLIC_RELAY_OPTIONS.map(k=>[k,raw.options?.[k]===true])),
+      filters:raw.filters&&typeof raw.filters==='object'?{kw:String(raw.filters.kw||'').slice(0,4096),drop_dup:raw.filters.drop_dup===true,
+        hidden:(Array.isArray(raw.filters.hidden)?raw.filters.hidden:[]).slice(0,300).filter(x=>x&&typeof x==='object').map(x=>({protocol:String(x.protocol||''),server:String(x.server||''),port:String(x.port||''),name:String(x.name||'')}))}:null,
+      updatedAt:Number(raw.updatedAt)||Date.now()
+    };
+  }catch(_e){return null;}
+}
+function publicLocalHistorySave(){
+  try{localStorage.setItem(PUBLIC_ANON_HISTORY_KEY,JSON.stringify(PUBLIC_ANON_HISTORY));return true;}catch(_e){return false;}
+}
+function renderRelayHistory(){
+  try{
+    const data=JSON.parse(localStorage.getItem(PUBLIC_ANON_HISTORY_KEY)||'[]');
+    PUBLIC_ANON_HISTORY=SELF_HOSTED_RELAY&&Array.isArray(data)?data.slice(0,PUBLIC_ANON_HISTORY_MAX).map(publicNormalizeRecord).filter(Boolean):[];
+  }catch(_e){PUBLIC_ANON_HISTORY=[];}
+  publicRenderHistory();
+}
+function findRelayHistory(id){return PUBLIC_ANON_HISTORY.find(x=>x.id===id)||null;}
+function recordRelayHistory(raw){
+  const item=publicNormalizeRecord(raw);
+  if(!item)throw Error('服务器返回了无效的 relay 链接。');
+  PUBLIC_ANON_HISTORY=[item,...PUBLIC_ANON_HISTORY.filter(x=>x.id!==item.id)].slice(0,PUBLIC_ANON_HISTORY_MAX);
+  const persisted=publicLocalHistorySave(); publicRenderHistory();
+  return {item,persisted};
+}
+function appendHistoryButton(parent,text,action,principal=false){
+  const button=document.createElement('button'); button.type='button'; button.className='btn mini '+(principal?'btn-primary':'btn-line');
+  button.textContent=text; button.addEventListener('click',()=>action(button)); parent.appendChild(button);
+}
+function publicRenderHistory(){
+  const box=$('relay-history-list');
+  if(!box)return;
+  box.textContent='';
+  $('relay-history-count').textContent=PUBLIC_ANON_HISTORY.length?PUBLIC_ANON_HISTORY.length+' 条':'';
+  $('relay-history-clear').hidden=!PUBLIC_ANON_HISTORY.length;
+  if(!PUBLIC_ANON_HISTORY.length){box.textContent='暂无记录；创建自建订阅后会显示在这里。';return;}
+  for(const rec of PUBLIC_ANON_HISTORY){
+    const card=document.createElement('div'), label=document.createElement('b'), actions=document.createElement('div');
+    card.className='public-history-item'; actions.className='btn-row';
+    label.textContent=rec.label+' · '+PUBLIC_RELAY_MODES[rec.mode]+' · '+rec.id.slice(0,6)+'…'; card.append(label,actions);
+    appendHistoryButton(actions,'复制',()=>copyText(rec.relayUrl,ok=>setRelayFeedback(ok?'success':'notice',ok?'已复制订阅链接。':'复制失败。可点击「查看链接」手动复制。')));
+    appendHistoryButton(actions,'查看链接',()=>showRelayResult(rec.relayUrl));
+    appendHistoryButton(actions,'一键导入',()=>openQuickImportRelay(rec.relayUrl),true);
+    appendHistoryButton(actions,'查状态',btn=>publicCheckStatus(rec.relayUrl,btn));
+    if(rec.manageToken){
+      appendHistoryButton(actions,'载入编辑',()=>publicLoadEdit(rec.id));
+      appendHistoryButton(actions,'刷新缓存',btn=>publicRefreshRelay(rec.id,btn));
+      appendHistoryButton(actions,'吊销',btn=>publicRevokeRelay(rec.id,btn));
+    }
+    appendHistoryButton(actions,'备注',()=>publicRename(rec.id));
+    appendHistoryButton(actions,'移除本机记录',()=>publicRemoveHistory(rec.id));
+    box.appendChild(card);
+  }
+}
+function publicRename(id){
+  const r=findRelayHistory(id);
+  if(!r)return;
+  const label=window.prompt('修改本机备注（不会发送到 relay）',r.label);
+  if(label?.trim()){
+    r.label=label.trim().slice(0,40);
+    const saved=publicLocalHistorySave(); publicRenderHistory();
+    setRelayFeedback(saved?'success':'notice',saved?'已修改本机备注。':'备注只在当前页生效，浏览器存储不可用。');
+  }
+}
+function publicRemoveHistory(id,ask=true){
+  const r=findRelayHistory(id);
+  if(!r||ask&&!window.confirm(r.manageToken?'移除会丢失本机管理凭据，服务器链接仍有效。确定移除？':'仅移除本机记录，确定？'))return;
+  PUBLIC_ANON_HISTORY=PUBLIC_ANON_HISTORY.filter(x=>x.id!==id);
+  if(ACTIVE_RELAY_EDIT===id)publicExitEdit();
+  const saved=publicLocalHistorySave(); publicRenderHistory();
+  if(ask)setRelayFeedback(saved?'success':'notice',saved?'已移除本机记录。':'浏览器存储不可用，无法确认已永久移除。');
+}
+function clearRelayHistory(){
+  if(!window.confirm('清空本机历史会丢失其中的管理凭据，不会吊销服务器上的 relay。确定清空？'))return;
+  PUBLIC_ANON_HISTORY=[]; publicExitEdit();
+  const saved=publicLocalHistorySave(); publicRenderHistory();
+  setRelayFeedback(saved?'success':'notice',saved?'已清空本机历史。':'浏览器存储不可用，无法确认已永久清空。');
+}
+function publicRenderEdit(){
+  const r=findRelayHistory(ACTIVE_RELAY_EDIT);
+  $('relay-edit').hidden=!r;
+  $('relay-edit-label').textContent=r?'正在编辑：'+r.label+'（保留原订阅链接）':'';
+}
+function publicExitEdit(){ACTIVE_RELAY_EDIT=null;publicRenderEdit();}
+function publicLoadEdit(id){
+  const r=findRelayHistory(id);
+  if(!r?.manageToken)return;
+  ACTIVE_RELAY_EDIT=id;
+  switchTab('url'); resetUrlResults(); setMergeSourcesFromRecord(r);
+  $('i-ua').value=r.ua; $('i-fetch').value='personal'; $('i-fetch').onchange?.();
+  applyNameTagSelection(r.tag,false);
+  if(r.target){
+    const selected=r.target==='uri'?'v2ray':r.target;
+    for(const button of document.querySelectorAll('#fmts .choice')){
+      const on=button.dataset.f===selected;button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
+    }
+    for(const button of document.querySelectorAll('#opts .choice')){
+      const on=r.options[button.dataset.o];button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(!!on));
+    }
+  }
+  $('relay-edit-mode').value=r.mode; publicRenderEdit(); showRelayResult(r.relayUrl);
+  setRelayFeedback('notice','已载入原设置。到第①步修改来源；如需改变持久筛选，解析订阅后修改筛选，再保存。');
+}
+function relayParseScope(){
+  return currentTab()==='url'?JSON.stringify(getMergePayload()):'';
+}
+function restoreRelayFilterSnapshot(){
+  const rec=findRelayHistory(ACTIVE_RELAY_EDIT);
+  if(!rec?.filters||currentTab()!=='url'||$('relay-edit-mode').value!=='filtered')return;
+  FILTER.kw=rec.filters.kw; FILTER.dropDup=rec.filters.drop_dup;
+  FILTER.hidden=Object.create(null); FILTER.pinned=Object.create(null);
+  for(const item of rec.filters.hidden)FILTER.hidden[nodeKey(item)]=true;
+  applyFilterAndTags();
+}
+function collectCurrentFilterPayload(){
+  flushFilterInput();
+  if((FILTER_APPLIED.pinned||[]).length)throw Error('持久筛选不支持逐个强制保留节点；可改用 !豁免词。');
+  const kw=String(FILTER.kw||''), drop_dup=Boolean(FILTER.dropDup);
+  if(/(?:^|[\s,，、;；])[!！]?re\//i.test(kw))throw Error('持久筛选不保存正则表达式；请使用关键词、协议或端口。');
+  const hidden=MASTER.filter(n=>FILTER.hidden[nodeKey(n)]).map(n=>({protocol:n.protocol,server:n.server,port:String(n.port),name:n._orig||n.name}));
+  const filters={kw,drop_dup,hidden};
+  if(hidden.length>300||new TextEncoder().encode(JSON.stringify(filters)).length>15000)throw Error('筛选规则太多：最多 300 个手动删除项，请适当减少。');
+  if(!kw.trim()&&!drop_dup&&!hidden.length)throw Error('请先设置至少一条筛选规则，或选择全量订阅。');
+  return filters;
+}
+function publicRelayBody(mode,existing){
+  if(!SELF_HOSTED_RELAY)throw Error(RELAY_SETUP_HINT);
+  if(currentTab()!=='url')throw Error('请先切换到 URL 输入页并填写订阅来源。');
+  const {sources,prefix}=getMergePayload();
+  if(!sources.length)throw Error('请先在第①步填写订阅 URL。');
+  const canonical=sources.map(s=>({...s,url:subscriptionUrl(s.url).href}));
+  const body={url:canonical[0].url,ua:$('i-ua').value||DEFAULT_BROWSER_UA,tag:NAMETAG.mode||'off',
+    sources:canonical.length>=2?canonical:[],prefix,target:'',options:{},filters:null};
+  if(mode==='filtered'){
+    const parsed=Boolean(MASTER.length&&LAST_PARSED_RELAY_SCOPE===relayParseScope());
+    if(parsed)body.filters=collectCurrentFilterPayload();
+    else if(existing?.mode==='filtered'&&existing.filters)body.filters=existing.filters;
+    else throw Error('请先解析当前 URL 订阅，再设置要保存的筛选规则。');
+  }else if(mode==='converted'){
+    const selected=[...document.querySelectorAll('#fmts .choice.on')].map(button=>button.dataset.f);
+    if(selected.length!==1||!['clash','singbox','v2ray'].includes(selected[0]))throw Error('请在第④步只选择一种 Clash、sing-box 或 v2ray 输出格式。');
+    body.target=selected[0]==='v2ray'?'uri':selected[0];
+    for(const button of document.querySelectorAll('#opts .choice.on'))body.options[button.dataset.o]=true;
+  }
+  return body;
+}
+async function publicSaveRelay(btn,mode,existing=null){
+  let body;
+  try{body=publicRelayBody(mode,existing);}catch(e){setRelayFeedback('notice',e.message);return;}
+  btn.disabled=true; setRelayFeedback('pending',existing?'正在保存到自建 relay…':'正在创建自建订阅…');
+  try{
+    const data=await relayJson(existing?'/my-update':'/my-create',existing?{...body,id:existing.id,manage_token:existing.manageToken}:body);
+    if(typeof data.id!=='string'||!RELAY_ID_RE.test(data.id)||(existing&&data.id!==existing.id))throw Error('服务器未返回有效的链接 ID。');
+    const {item,persisted}=recordRelayHistory({...body,id:data.id,relayUrl:SELF_HOSTED_RELAY+'/sub/'+data.id,
+      mode,manageToken:existing?.manageToken||data.manage_token,label:existing?.label||deriveSourceLabelJS(body.sources[0]||body.url,0),
+      updatedAt:Number(data.updated)*1000||Date.now()});
+    if(existing)publicRenderEdit();else publicExitEdit();
+    showRelayResult(item.relayUrl);
+    setRelayFeedback(persisted?'success':'notice',(existing?'已原地更新，订阅地址不变。':'已创建'+(body.sources.length?' '+body.sources.length+' 源聚合':'')+'订阅。')+
+      (persisted?'已保存到本机历史。':'浏览器持久存储不可用，记录仅保留在当前页面。'));
+  }catch(e){setRelayFeedback('error',(existing?'更新失败：':'创建失败：')+e.message);}
+  finally{btn.disabled=false;}
+}
+function createRelay(btn){return publicSaveRelay(btn,'full');}
+function createFilteredRelay(btn){return publicSaveRelay(btn,'filtered');}
+function createConvertedRelay(btn){
+  $('step-relay').scrollIntoView?.({behavior:'smooth',block:'start'});
+  return publicSaveRelay(btn,'converted');
+}
+function updateActiveRelay(btn){
+  const r=findRelayHistory(ACTIVE_RELAY_EDIT);
+  if(r?.manageToken)return publicSaveRelay(btn,$('relay-edit-mode').value,r);
+}
+const RELAY_STATUS_LABELS={not_cached:'尚无缓存',fresh:'缓存有效',expired:'缓存已过期',stale:'使用上次有效缓存',error:'上游抓取失败',partial:'多源缓存状态不一致'};
+const RELAY_JOB_LABELS={queued:'已排队',running:'进行中',done:'已完成',partial:'部分源刷新失败',failed:'失败',error:'失败'};
+function publicCacheSummary(data){
+  if(!Object.hasOwn(RELAY_STATUS_LABELS,data?.state))throw Error('服务未返回有效缓存状态，请检查版本和反向代理。');
+  const ttl=Number(data.ttl_seconds), age=data.age_seconds==null?null:Number(data.age_seconds);
+  const text=[RELAY_STATUS_LABELS[data.state]];
+  if(Number.isFinite(ttl)&&ttl>=0)text.push('TTL '+Math.round(ttl/60)+' 分钟');
+  if(Number.isFinite(age)&&age>=0)text.push('已缓存 '+Math.round(age/60)+' 分钟');
+  if(data.merged&&Number.isInteger(data.source_count))text.push('有可用缓存 '+Number(data.sources_ok||0)+' / '+data.source_count+' 源');
+  if(Object.hasOwn(RELAY_JOB_LABELS,data.refresh?.state))text.push('手动刷新：'+RELAY_JOB_LABELS[data.refresh.state]+(data.refresh.error_count?'（'+Number(data.refresh.error_count)+' 源失败）':''));
+  return text.join('；');
+}
+async function publicCheckStatus(raw,btn){
+  if(btn)btn.disabled=true;
+  try{
+    const u=publicRelayUrl(raw);
+    setRelayFeedback('pending','正在读取缓存状态，不会回源…');
+    const data=await relayJson('/substat/'+u.pathname.slice('/sub/'.length));
+    setRelayFeedback('success',publicCacheSummary(data));
+  }catch(e){setRelayFeedback('error','查询状态失败：'+e.message);}
+  finally{if(btn)btn.disabled=false;}
+}
+function publicCheckStatusFromUrl(btn){return publicCheckStatus($('public-status-url').value,btn);}
+function publicHistoryAddFromUrl(){
+  try{
+    const url=publicRelayUrl($('public-status-url').value),id=url.pathname.slice('/sub/'.length);
+    if(findRelayHistory(id)){setRelayFeedback('notice','这条链接已经在本机历史中。');return;}
+    const {persisted}=recordRelayHistory({id,relayUrl:url.href,label:'导入的中转链接'});
+    setRelayFeedback(persisted?'success':'notice',persisted?'已保存到本机历史。导入链接不含管理凭据。':'已加入当前页面；浏览器持久存储不可用。');
+  }catch(e){setRelayFeedback('error','保存链接失败：'+e.message);}
+}
+async function publicRefreshRelay(id,btn){
+  const r=findRelayHistory(id);
+  if(!r?.manageToken)return;
+  btn.disabled=true;setRelayFeedback('pending','正在提交手动回源…');
+  try{
+    const data=await relayJson('/my-update',{id,manage_token:r.manageToken,action:'refresh'});
+    if(!data.accepted)throw Error('服务未确认刷新请求。');
+    setRelayFeedback('success',data.started?'已提交刷新；稍后点「查状态」查看结果。':'已有刷新任务；稍后点「查状态」查看结果。');
+  }catch(e){setRelayFeedback('error','提交刷新失败：'+e.message);}
+  finally{btn.disabled=false;}
+}
+async function publicRevokeRelay(id,btn){
+  const r=findRelayHistory(id);
+  if(!r?.manageToken||!window.confirm('吊销后客户端现有 /sub 链接将失效，且不可恢复。确定吊销？'))return;
+  btn.disabled=true;
+  try{
+    const result=await relayJson('/my-update',{id,manage_token:r.manageToken,action:'delete'});
+    if(result?.id!==id||result.deleted!==true)throw Error('服务端未确认吊销。');
+    if($('relay-url').value===r.relayUrl){$('relay-result').hidden=true;$('relay-url').value='';}
+    publicRemoveHistory(id,false);setRelayFeedback('success','订阅链接已失效。');
+  }catch(e){setRelayFeedback('error','吊销失败，本机记录未移除：'+e.message);}
+  finally{btn.disabled=false;}
+}
+
+/* ============ 多订阅源合并（机场聚合） ============ */
+/* 支持把最多 10 个机场订阅链接聚合解析、统一加来源前缀、跨机场筛选/去重/标注，
+   并可生成一个持续更新的聚合中转链接（POST /my-create 与 POST /my-update）。 */
+
+const MAX_MERGE_SOURCES = 10;
+const MERGE_QUICK_UAS = [
+  ['', '跟随主订阅 UA（默认）'],
+  ['clash-verge/v1.3.6', 'Clash Verge'],
+  ['ClashMeta/1.18.0', 'Clash Meta'],
+  ['Mihomo/1.18.0', 'Mihomo'],
+  ['sing-box/1.8.0', 'sing-box'],
+  ['hiddify/1.1.0', 'Hiddify'],
+  ['v2rayNG/1.8.0', 'v2rayNG'],
+  ['v2rayN/6.0', 'v2rayN'],
+  ['shadowrocket/1.0.0', 'Shadowrocket'],
+  ['Surge/5.0', 'Surge'],
+  ['Quantumult X/1.0', 'Quantumult X']
+];
+
+let EXTRA_SOURCES = [];
+let MERGE_PREFIX = true;
+
+function sanitizeSourceNameJS(name){
+  return String(name||'').replace(/[\r\n\t\x00-\x1f\x7f]+/g,' ').trim().slice(0,32).trim();
+}
+
+function deriveSourceLabelJS(src, idx){
+  const custom = sanitizeSourceNameJS(src && typeof src==='object' ? src.name : '');
+  if(custom) return custom;
+  const rawUrl = String((src && typeof src==='object' ? src.url : src) || '').trim();
+  const m = /^https?:\/\/(?:[^/@]+@)?(\[[^\]]+\]|[^/?#:]+)/i.exec(rawUrl);
+  const host = (m && m[1]) ? m[1].toLowerCase() : '';
+  if(host){
+    const bare = host.replace(/^\[|\]$/g,'');
+    if(/^\d{1,3}(\.\d{1,3}){3}$/.test(bare) || (bare.indexOf(':')>=0 && /^[0-9a-f:]+$/i.test(bare))){
+      return bare.slice(0,20);
+    }
+    const parts = host.split('.').filter(Boolean);
+    const skip = {www:1,sub:1,api:1,cdn:1,dy:1,dl:1,link:1,subscribe:1};
+    while(parts.length > 2 && skip[parts[0]]) parts.shift();
+    const short = parts.length >= 2 ? parts[0] : host;
+    if(short) return short.slice(0,20);
+  }
+  return '源' + ((idx||0) + 1);
+}
+
+function parseBatchSourceLines(text){
+  const out = [];
+  const seen = Object.create(null);
+  String(text||'').split(/\r?\n/).forEach(raw=>{
+    const line = raw.trim();
+    if(!line || line.startsWith('#') || line.startsWith('//')) return;
+    let name = '';
+    let url = '';
+    const pipe = /^([^|｜]+?)\s*[|｜]\s*(https?:\/\/\S+)$/i.exec(line);
+    if(pipe){
+      name = sanitizeSourceNameJS(pipe[1]);
+      url = pipe[2].trim();
+    }else{
+      const sp = /^(.+?)\s+(https?:\/\/\S+)$/i.exec(line);
+      if(sp && !/^https?:\/\//i.test(sp[1].trim())){
+        name = sanitizeSourceNameJS(sp[1]);
+        url = sp[2].trim();
+      }else if(/^https?:\/\/\S+$/i.test(line)){
+        url = line;
+      }
+    }
+    if(!url || seen[url]) return;
+    seen[url] = 1;
+    out.push({ name, url, ua: '' });
+  });
+  return out;
+}
+
+function getActiveSources(){
+  const mainUrl = (($('i-url') && $('i-url').value) || '').trim();
+  const mainName = sanitizeSourceNameJS(($('i-url-name') && $('i-url-name').value) || '');
+  const mainUa = (($('i-ua') && $('i-ua').value) || 'clash-verge/v1.3.6');
+  const list = [];
+  const seen = Object.create(null);
+  if(mainUrl){
+    seen[mainUrl] = 1;
+    list.push({ url: mainUrl, name: mainName, ua: mainUa, isPrimary: true });
+  }
+  EXTRA_SOURCES.forEach(item=>{
+    const u = String((item && item.url) || '').trim();
+    if(!u || seen[u] || list.length >= MAX_MERGE_SOURCES) return;
+    seen[u] = 1;
+    list.push({
+      url: u,
+      name: sanitizeSourceNameJS(item.name),
+      ua: String(item.ua || '').trim() || mainUa,
+      isPrimary: false
+    });
+  });
+  return list;
+}
+
+function isMergeMode(){
+  return getActiveSources().length >= 2;
+}
+
+function getMergePayload(){
+  const mainUa = (($('i-ua') && $('i-ua').value) || 'clash-verge/v1.3.6');
+  const active = getActiveSources();
+  return {
+    sources: active.map(s=>{
+      const o = { url: s.url };
+      if(s.name) o.name = s.name;
+      if(s.ua && s.ua !== mainUa) o.ua = s.ua;
+      return o;
+    }),
+    prefix: !!MERGE_PREFIX
+  };
+}
+
+function addExtraSource(item){
+  if(EXTRA_SOURCES.length + 1 >= MAX_MERGE_SOURCES){
+    const msg = $('merge-msg');
+    if(msg){ msg.className='msg warn'; msg.textContent='最多支持同时聚合 '+MAX_MERGE_SOURCES+' 个订阅源。'; }
+    return false;
+  }
+  EXTRA_SOURCES.push({
+    name: sanitizeSourceNameJS(item && item.name),
+    url: String((item && item.url) || '').trim(),
+    ua: String((item && item.ua) || '').trim()
+  });
+  renderMergeSources();
+  const idx = EXTRA_SOURCES.length - 1;
+  const inp = $('ms-url-' + idx);
+  if(inp && typeof inp.focus==='function') inp.focus();
+  return true;
+}
+
+function removeExtraSource(idx){
+  if(idx < 0 || idx >= EXTRA_SOURCES.length) return;
+  EXTRA_SOURCES.splice(idx, 1);
+  if(typeof resetUrlResults==='function') resetUrlResults();
+  renderMergeSources();
+}
+
+function updateExtraSource(idx, field, val){
+  if(!EXTRA_SOURCES[idx]) return;
+  if(field==='name') EXTRA_SOURCES[idx].name = sanitizeSourceNameJS(val);
+  else if(field==='url') EXTRA_SOURCES[idx].url = String(val||'').trim();
+  else if(field==='ua') EXTRA_SOURCES[idx].ua = String(val||'').trim();
+  updateMergeBadge();
+  if(typeof resetUrlResults==='function') resetUrlResults();
+}
+
+function clearExtraSources(){
+  EXTRA_SOURCES = [];
+  const pName = $('i-url-name'); if(pName) pName.value = '';
+  const msg = $('merge-msg'); if(msg){ msg.className='msg'; msg.textContent=''; }
+  if(typeof resetUrlResults==='function') resetUrlResults();
+  renderMergeSources();
+}
+
+function toggleMergePrefix(on){
+  MERGE_PREFIX = !!on;
+  const btn = $('merge-prefix-toggle');
+  if(btn){
+    if(btn.classList) btn.classList.toggle('on', MERGE_PREFIX);
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-pressed', String(MERGE_PREFIX));
+  }
+}
+
+function toggleBatchImport(force){
+  const box = $('batch-import-box');
+  if(!box) return;
+  const show = force !== undefined ? !!force : !!box.hidden;
+  box.hidden = !show;
+  if(show){
+    const ta = $('batch-urls');
+    if(ta && typeof ta.focus==='function') ta.focus();
+  }
+}
+
+function applyBatchImport(){
+  const ta = $('batch-urls');
+  const raw = ta ? ta.value : '';
+  const items = parseBatchSourceLines(raw);
+  const msg = $('merge-msg');
+  if(!items.length){
+    if(msg){ msg.className='msg warn'; msg.textContent='未识别到有效的 http(s):// 订阅链接；请每行粘贴一个链接（可写成「机场名|https://...」）。'; }
+    return 0;
+  }
+  const existing = Object.create(null);
+  const mainEl = $('i-url');
+  const mainNameEl = $('i-url-name');
+  let mainUrl = mainEl ? mainEl.value.trim() : '';
+  if(mainUrl) existing[mainUrl] = 1;
+  EXTRA_SOURCES.forEach(s=>{ if(s.url) existing[s.url] = 1; });
+
+  let added = 0;
+  let skippedLimit = 0;
+  items.forEach(item=>{
+    if(existing[item.url]) return;
+    if(!mainUrl){
+      mainUrl = item.url;
+      if(mainEl) mainEl.value = item.url;
+      if(mainNameEl && item.name) mainNameEl.value = item.name;
+      existing[item.url] = 1;
+      added++;
+      return;
+    }
+    if(1 + EXTRA_SOURCES.length >= MAX_MERGE_SOURCES){
+      skippedLimit++;
+      return;
+    }
+    EXTRA_SOURCES.push({ name: item.name, url: item.url, ua: '' });
+    existing[item.url] = 1;
+    added++;
+  });
+
+  if(ta) ta.value = '';
+  toggleBatchImport(false);
+  if(typeof resetUrlResults==='function') resetUrlResults();
+  renderMergeSources();
+  if(msg){
+    msg.className = skippedLimit ? 'msg warn' : 'msg ok';
+    msg.textContent = added
+      ? ('已导入 '+added+' 个订阅源'+(skippedLimit?('（超出 '+MAX_MERGE_SOURCES+' 个上限已跳过 '+skippedLimit+' 条）'):'')+'，点击第③步「解析订阅」即可合并。')
+      : '导入的链接已在列表中，无新增项。';
+  }
+  return added;
+}
+
+function setMergeSourcesFromRecord(rec){
+  const mainEl = $('i-url');
+  const mainNameEl = $('i-url-name');
+  EXTRA_SOURCES = [];
+  if(rec && Array.isArray(rec.sources) && rec.sources.length >= 2){
+    const first = rec.sources[0] || {};
+    if(mainEl) mainEl.value = String(first.url || rec.url || '');
+    if(mainNameEl) mainNameEl.value = sanitizeSourceNameJS(first.name);
+    EXTRA_SOURCES = rec.sources.slice(1, MAX_MERGE_SOURCES).map(s=>({
+      name: sanitizeSourceNameJS(s && s.name),
+      url: String((s && s.url) || '').trim(),
+      ua: String((s && s.ua) || '').trim()
+    }));
+    MERGE_PREFIX = rec.prefix !== false;
+  }else{
+    if(mainEl) mainEl.value = (rec && rec.url) ? String(rec.url) : '';
+    if(mainNameEl) mainNameEl.value = '';
+    MERGE_PREFIX = true;
+  }
+  renderMergeSources();
+}
+
+function updateMergeBadge(){
+  const badge = $('merge-count-badge');
+  if(!badge) return;
+  const active = getActiveSources();
+  if(active.length >= 2){
+    badge.hidden = false;
+    badge.textContent = '聚合 ' + active.length + ' 源';
+  }else if(EXTRA_SOURCES.length > 0){
+    badge.hidden = false;
+    badge.textContent = '已展开多源';
+  }else{
+    badge.hidden = true;
+    badge.textContent = '';
+  }
+}
+
+function renderMergeSources(){
+  const hasExtra = EXTRA_SOURCES.length > 0;
+  const pRow = $('primary-source-name-row');
+  if(pRow) pRow.hidden = !hasExtra;
+  const wrap = $('extra-sources-wrap');
+  if(wrap) wrap.hidden = !hasExtra;
+  const listEl = $('extra-sources-list');
+  if(listEl){
+    if(!hasExtra){
+      listEl.innerHTML = '';
+    }else{
+      listEl.innerHTML = EXTRA_SOURCES.map((src, i)=>{
+        const curUa = String(src.ua || '');
+        const uaOpts = MERGE_QUICK_UAS.slice();
+        if(curUa && !uaOpts.some(x=>x[0]===curUa)) uaOpts.push([curUa, curUa]);
+        const optHtml = uaOpts.map(([v, lbl])=>'<option value="'+esc(v)+'"'+(v===curUa?' selected':'')+'>'+esc(lbl)+'</option>').join('');
+        return '<div class="ms-row">'
+          + '<div class="ms-row-top">'
+          + '<span class="ms-idx">源 '+(i+2)+'</span>'
+          + '<input type="text" class="ms-name" maxlength="32" value="'+esc(src.name||'')+'" placeholder="机场名（可选，如 备用）" oninput="updateExtraSource('+i+',\'name\',this.value)">'
+          + '<button type="button" class="node-x ms-del" title="移除该订阅源" onclick="removeExtraSource('+i+')">✕</button>'
+          + '</div>'
+          + '<input type="url" id="ms-url-'+i+'" class="ms-url" value="'+esc(src.url||'')+'" placeholder="https://airport-'+(i+2)+'.example/sub/..." oninput="updateExtraSource('+i+',\'url\',this.value)">'
+          + '<div class="ms-row-ua"><label>独立 UA</label><select class="ms-ua" onchange="updateExtraSource('+i+',\'ua\',this.value)">'+optHtml+'</select></div>'
+          + '</div>';
+      }).join('');
+    }
+  }
+  toggleMergePrefix(MERGE_PREFIX);
+  updateMergeBadge();
+}
+
+/* ---------- 多源并发抓取（供第③步 run() 调用） ---------- */
+async function fetchMergedSubscriptions(sources, revision, mode){
+  const total = sources.length;
+  const results = new Array(total);
+  let cursor = 0;
+  let doneCount = 0;
+  const loadingEl = $('loading');
+  const setProgress = ()=>{
+    if(loadingEl) loadingEl.innerHTML = '<div class="spin"></div>正在聚合抓取 '+doneCount+' / '+total+' 个订阅源…';
+  };
+  setProgress();
+
+  async function worker(){
+    while(cursor < total){
+      const idx = cursor++;
+      const src = sources[idx];
+      const label = deriveSourceLabelJS(src, idx);
+      try{
+        const got = await fetchRawSingleSource(src.url, src.ua, revision, mode);
+        if(!got) return;
+        results[idx] = { label, url: src.url, ua: src.ua, ok: true, text: got.text, meta: got.meta, error: '' };
+      }catch(e){
+        results[idx] = { label, url: src.url, ua: src.ua, ok: false, text: '', meta: null, error: e.message || '抓取失败' };
+      }finally{
+        doneCount++;
+        setProgress();
+      }
+    }
+  }
+  const workers = [];
+  const conc = Math.min(4, total);
+  for(let k = 0; k < conc; k++) workers.push(worker());
+  await Promise.all(workers);
+  if(revision !== undefined && revision !== urlInputRevision) return null;
+  if(loadingEl) loadingEl.innerHTML = '<div class="spin"></div>处理中…';
+  const parsed = loadMergedSubscriptions(results, { prefix: MERGE_PREFIX });
+  return { results, parsed };
+}
+
+/* One-click imports accept a relay subscription from this deployment only. */
+let QUICK_IMPORT_RELAY_URL='';
+const QUICK_IMPORT_CLIENTS=Object.freeze({
+  bettbox:{label:'Bettbox',scheme:'bettbox',host:'install-config',target:'clash'},
+  verge:{label:'Clash Verge Rev',scheme:'clash',host:'install-config',target:'clash'},
+  v2rayng:{label:'v2rayNG',scheme:'v2rayng',host:'install-sub',target:'uri'}
+});
+function getQuickImportRelayUrl(rawUrl){return publicRelayUrl(rawUrl);}
+function buildQuickImportLink(rawUrl,client){
+  const app=QUICK_IMPORT_CLIENTS[String(client||'')];
+  if(!Object.hasOwn(QUICK_IMPORT_CLIENTS,client))throw Error('请选择支持的客户端。');
+  const relay=getQuickImportRelayUrl(rawUrl);relay.searchParams.set('target',app.target);
+  return {client:app.label,subscriptionUrl:relay.href,deepLink:app.scheme+'://'+app.host+'?url='+encodeURIComponent(relay.href)};
+}
+function openQuickImportRelay(url){
+  try{QUICK_IMPORT_RELAY_URL=getQuickImportRelayUrl(url).href;}
+  catch(e){setRelayFeedback('notice','无法快速导入：'+e.message);return;}
+  $('quick-import-status').textContent='链接仅指向你自己部署的 relay；确认目标客户端已安装。';
+  $('quick-import-modal').hidden=false;
+}
+function closeQuickImport(){$('quick-import-modal').hidden=true;}
+function launchQuickImport(client){
+  try{
+    const link=buildQuickImportLink(QUICK_IMPORT_RELAY_URL,client);
+    $('quick-import-status').textContent='正在打开 '+link.client+'；未启动时可复制普通订阅链接再手动添加。';
+    window.location.href=link.deepLink;
+  }catch(e){$('quick-import-status').textContent=e.message;}
+}
+function copyQuickImportRelay(){copyText(QUICK_IMPORT_RELAY_URL,ok=>{$('quick-import-status').textContent=ok?'已复制普通订阅链接。':'复制失败，请从原链接框手动复制。';});}
+window.addEventListener('DOMContentLoaded',()=>{
+  const modal=$('quick-import-modal');
+  modal.addEventListener('click',event=>{if(event.target===modal)closeQuickImport();});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeQuickImport();});
+});
+
 </script>
 <script>
-/* Preview-only experience layer; conversion behavior remains unchanged. */
 (function(){
   const status=document.getElementById('service-status');
-  if(!/^https?:$/.test(location.protocol))return;
-  fetch('/health',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
-    status.classList.add(data.ok?'online':'offline');
-    status.querySelector('span:last-child').textContent=data.ok?'转换服务在线 · 数据在浏览器本地处理':'转换服务暂不可用';
-  }).catch(()=>{
-    status.classList.add('offline');
-    status.querySelector('span:last-child').textContent='服务状态检测失败 · 本地转换仍可使用';
-  });
+  if(SELF_HOSTED_RELAY){
+    status.querySelector('span:last-child').textContent='正在检测自建中转…';
+    relayJson('/health').then(data=>{
+      if(data?.ok!==true)throw Error();
+      status.classList.add('online');
+      status.querySelector('span:last-child').textContent=data.converter?'自建中转在线':'中转在线 · 缺少转换器';
+    }).catch(()=>{
+      status.classList.add('offline');
+      status.querySelector('span:last-child').textContent='自建中转不可用 · 仍可离线转换';
+    });
+  }
   const links=[...document.querySelectorAll('.workflow-nav a')];
   const sections=links.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
   if('IntersectionObserver' in window){
@@ -4800,8 +5802,5 @@ function downloadRelayQR(){
   }
 })();
 </script>
-</body>
-</html>
-
 </body>
 </html>

@@ -1,25 +1,31 @@
-# Changelog
+# 更新记录
 
-## Unreleased
+## [2.0.0](https://github.com/1131888403/subconv-open/releases/tag/v2.0.0) · 2026-12-30
 
-- Add continuously updated filtered relay links with keyword/protocol/port rules, exact connection-config deduplication, and manual removals.
-- Preserve Mihomo client-fingerprint and Reality public-key/short-id fields when parsing and rebuilding upstream Clash subscriptions; do not inject ALPN when absent upstream.
-- Add visible creation progress/success/error feedback and focused Reality relay regression coverage.
+首次公开发布 2.x，提供可离线打开的 HTML、完整源码及部署示例、SHA-256 校验文件。
 
-- Add continuously updated relay links that persist keyword/protocol/port filtering, exact connection-config deduplication, and manual node removals; validated against a real VLESS/Reality subscription.
-- Preserve Mihomo `client-fingerprint`, Reality `public-key`, and `short-id` when parsing upstream Clash nodes and rebuilding filtered relays; add focused round-trip regression tests.
-- Retire the legacy Flask UI as a local-only interface, disable server-side URL fetching to avoid an SSRF entry point, and add a visible maintenance/security notice.
-- Escape untrusted node and error text, enforce a 2 MiB request cap, restrict output formats and download paths, and store generated configs with private permissions and a one-hour stale-file cleanup.
-- Add Flask UI and backend regression tests for input limits, path traversal, private file permissions, and cleanup.
+### 单文件网页
 
-## 1.1.0 — 2026-09-07
+- URL、文件和粘贴三种输入；支持最多 10 个订阅源、来源前缀与批量粘贴。某个来源失败时仍可处理成功结果。
+- 改进精确去重、筛选与还原；保留 Mihomo 的 `client-fingerprint`、Reality `public-key` / `short-id`，不再对未指定 ALPN 的节点强加默认值。
+- 版本徽标和 CLI 的 `--version` 使用同一份 `VERSION`。URL 抓取默认直连，公共或自定义代理使用前需确认。
 
-- Add the refreshed hero, sticky five-step workflow navigation, and service-health display.
-- Add a privacy-preserving online visitor count with a 30-second heartbeat and 90-second expiry.
-- Hide server-only status indicators when the standalone HTML file is opened offline.
-- Link the public GitHub repository from the website header.
-- Add local node filtering and export of the filtered subscription.
-- Add reuse-based deduplication with protocol and address/port grouping.
-- Fix stale URL results, GeoSite rules, and invalid fake-IP filter entries.
-- Keep the private build connected to the maintainer relay and production subscription-link service.
-- Add regression coverage for the updated frontend and online visitor tracker.
+### 可选自建中转
+
+- 用 `SUBCONV_RELAY_ORIGIN` 显式绑定部署站点，增加完整的同源反代和数据保护说明。公开版不预设托管中转，也不含账户云同步。
+- 支持多来源持续订阅、保存规则快照、原地更新、吊销、只读缓存状态与手动刷新。缓存默认按需复用 15 分钟，并非定时任务。
+- 本机历史保留最近 30 条。新建和历史链接均可生成二维码或交给 Bettbox、Clash Verge Rev、v2rayNG 导入；保留复制链接方式。
+
+### 防护与升级
+
+- 收紧服务器回源、TLS、YAML 解析、响应头边界和历史链接校验。默认生成配置不开放未认证管理接口，不默认开启 Surge MITM。旧版 Flask 界面仅供本机使用。
+- 自建站升级需同步网页、v2 服务、转换器与 Nginx 路由，先备份数据。旧链接缺少管理凭据时不补发权限；如需管理请用新版新建链接。
+- 更新测试样本、离线 CLI 冒烟测试、Web UI 流程测试和自建教程。
+
+## 1.1.0 · 2026-09-07（历史开发记录）
+
+- 刷新五步网页导航、状态展示和节点筛选导出；完善网页分流、重复项处理与前端回归测试。这是仓库中的历史开发版本记录，不代表单独发布过 GitHub Release。
+
+## [1.0.0](https://github.com/1131888403/subconv-open/releases/tag/v1.0.0) · 2026-08-31
+
+- 首个公开单文件发行版。

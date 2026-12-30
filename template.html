@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SubConv · 订阅转换工具</title>
+<title>SubConv v__SUBCONV_VERSION__ · 订阅转换工具</title>
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="SubConv __SUBCONV_VERSION__：开源、本地优先的代理订阅转换工具。支持多协议、节点筛选、精确去重和可选的自建安全中转。公开版不提供托管中转服务。">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
@@ -150,13 +152,16 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 /* Step layout */
 .step-badge{display:inline-block;background:#00d9ff;color:#04121a;border-radius:999px;padding:1px 10px;font-size:11px;font-weight:700;margin-right:6px;line-height:2}
 .step-desc{color:#7d879c;font-size:13px;margin:-8px 0 14px;line-height:1.6}
-.relay-notice{margin:12px 0 0;padding:11px 14px;border:1px solid rgba(255,190,60,.3);border-radius:7px;background:rgba(255,190,60,.06);font-size:12px;line-height:1.65;color:#e4d2a8}
+.relay-status-box{margin-top:12px;padding:11px 14px;border:1px solid rgba(103,232,249,.2);border-radius:8px;background:rgba(2,6,23,.3);font-size:12px;line-height:1.65;color:#a9bdcf}
+.relay-status-box input{width:100%;margin:8px 0 7px;min-height:40px;box-sizing:border-box}
+
 .relay-notice code{background:rgba(255,190,60,.12);color:#f5d98a}
 
 /* Preview refresh: clearer hierarchy, persistent workflow navigation, and status. */
 .hero{position:relative;overflow:hidden;margin-bottom:16px;padding:26px 24px 22px;border:1px solid rgba(103,232,249,.18);border-radius:18px;background:linear-gradient(145deg,rgba(8,20,40,.94),rgba(10,36,44,.88));box-shadow:0 20px 55px rgba(0,0,0,.22)}
 .hero:before{content:'';position:absolute;inset:-140px auto auto 58%;width:330px;height:330px;border-radius:50%;background:radial-gradient(circle,rgba(0,255,136,.15),transparent 67%);pointer-events:none}
 .hero-kicker{text-align:center;margin-bottom:10px;color:#67e8f9;font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+.release-badge{display:table;margin:-3px auto 9px;padding:3px 9px;border:1px solid rgba(52,211,153,.3);border-radius:999px;background:rgba(16,185,129,.09);color:#a7f3d0;font-size:10px;font-weight:750;letter-spacing:.05em}
 .hero .subtitle{margin-bottom:15px;color:#9aabc0}
 .hero .byline{margin-bottom:0}
 .service-pill{display:flex;align-items:center;justify-content:center;gap:7px;width:max-content;max-width:100%;margin:15px auto 0;padding:6px 11px;border:1px solid rgba(148,163,184,.18);border-radius:999px;background:rgba(2,6,23,.38);color:#91a0b5;font-size:11px}
@@ -186,6 +191,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
   .workflow-nav b{width:18px;height:18px}
   .step-section{scroll-margin-top:70px}
 }
+[hidden]{display:none!important}
+.public-history-item,.ms-row{margin:10px 0;padding:12px;border:1px solid #274054;border-radius:10px;overflow-wrap:anywhere;background:#102035}
+.ms-row-top{display:flex;gap:9px;align-items:center;margin:0 0 9px}.ms-row-top input{flex:1;min-width:0}.ms-row-top button{position:static;flex-shrink:0}.ms-row-ua{margin-top:7px}
+#relay-history-list{font-size:13px;margin-top:10px}#relay-history-list .btn{padding:9px 11px}#relay-edit{border-left:3px solid #52d4d5;padding:13px;background:#102738;margin:12px 0}
+#quick-import-modal{position:fixed;z-index:150;inset:0;display:grid;place-items:center;padding:20px;background:#020716db}
+.import-dialog{width:min(440px,100%);max-height:88vh;overflow:auto;padding:22px;border-radius:16px;background:#101e34;border:1px solid #396475;color:#e1f4ff}
+.import-dialog .btn{width:100%;margin-top:10px}#quick-import-status{font-size:13px;color:#afc8d8;line-height:1.6}
+#step-relay a{color:#69dcfe}#relay-url{width:100%;margin-top:12px}#batch-urls{min-height:106px}
+#public-relay-controls button:disabled,#btn-converted-relay:disabled{cursor:not-allowed;opacity:.55}
 </style>
 </head>
 <body>
@@ -193,15 +207,15 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 
   <header class="hero">
   <div class="hero-kicker">Subscription Toolkit</div>
+  <span class="release-badge" aria-label="SubConv Version __SUBCONV_VERSION__">v__SUBCONV_VERSION__</span>
   <h1><svg class="logo" viewBox="0 0 64 64" width="46" height="46" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00d9ff"/><stop offset="1" stop-color="#00ff88"/></linearGradient></defs><circle cx="32" cy="32" r="30" fill="url(#lg)"/><circle cx="32" cy="32" r="21" fill="#ffd93d"/><ellipse cx="26.5" cy="23.5" rx="7.5" ry="4.6" fill="#fff" opacity=".3" transform="rotate(-24 26.5 23.5)"/><path d="M22 28.5 Q25 24.5 28 28.5" stroke="#5a4632" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M36 28.5 Q39 24.5 42 28.5" stroke="#5a4632" stroke-width="3.2" fill="none" stroke-linecap="round"/><circle cx="21.5" cy="35.5" r="3" fill="#ffa94d" opacity=".5"/><circle cx="42.5" cy="35.5" r="3" fill="#ffa94d" opacity=".5"/><path d="M27 38.5 Q32 43 37 38.5" stroke="#5a4632" stroke-width="3" fill="none" stroke-linecap="round"/></svg> SubConv</h1>
-  <p class="subtitle">通用订阅转换 · Clash / sing-box / v2ray / Surge / Quantumult X — 纯前端本地处理</p>
+  <p class="subtitle">通用订阅转换 · Clash / sing-box / v2ray / Surge / Quantumult X · 本地优先，可选自建中转</p>
   <div class="byline">
     <img class="avatar" src="data:image/jpeg;base64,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" alt="Rem 的头像" width="44" height="44">
     <span class="byline-txt">作者 <b>Rem</b> · <a href="https://github.com/1131888403/subconv-open" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 SubConv 公开仓库">GitHub 公开仓库 ↗</a></span>
   </div>
-  <div class="status-cluster" aria-label="网站实时状态" hidden>
-    <div class="service-pill" id="service-status" role="status"><span class="service-dot"></span><span>正在检测转换服务…</span></div>
-    <div class="online-pill unavailable" id="online-status" role="status" aria-live="polite" title="最近 90 秒内保持连接的匿名浏览器数量">👥 <span>在线人数统计中…</span></div>
+  <div class="status-cluster" aria-label="运行模式">
+    <div class="service-pill" id="service-status" role="status"><span class="service-dot"></span><span>本地模式 · 未绑定中转</span></div>
   </div>
   </header>
 
@@ -226,14 +240,33 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
     <div class="pane on" id="p-url">
       <label>订阅 URL</label>
       <input type="url" id="i-url" placeholder="https://example.com/link/xxxxx">
+      <div class="btn-row">
+        <button type="button" class="btn btn-line mini" onclick="addExtraSource()">＋ 添加订阅源</button>
+        <button type="button" class="btn btn-line mini" onclick="toggleBatchImport()">批量粘贴</button>
+        <span id="merge-count-badge" class="hint" hidden></span>
+      </div>
+      <div id="batch-import-box" hidden>
+        <label for="batch-urls">每行一个链接，或「来源名 | https://…」；合计最多 10 个来源</label>
+        <textarea id="batch-urls" autocomplete="off" spellcheck="false"></textarea>
+        <button type="button" class="btn btn-primary mini" onclick="applyBatchImport()">加入列表</button>
+      </div>
+      <div id="primary-source-name-row" hidden><label for="i-url-name">主订阅来源名（可选）</label><input type="text" id="i-url-name" maxlength="32"></div>
+      <div id="extra-sources-wrap" hidden>
+        <div id="extra-sources-list"></div>
+        <div class="btn-row">
+          <button type="button" class="choice on" aria-pressed="true" id="merge-prefix-toggle" onclick="toggleMergePrefix(!MERGE_PREFIX);resetUrlResults()"><i class="check"></i>加来源前缀</button>
+          <button type="button" class="btn btn-line mini" onclick="clearExtraSources()">移除附加来源</button>
+        </div>
+      </div>
+      <div class="msg" id="merge-msg" role="status"></div>
       <details class="advanced-fetch">
-        <summary>⚙️ 高级抓取选项 <small>默认「我的服务器」+ Clash Verge，通常无需调整</small></summary>
+        <summary>⚙️ 高级抓取选项 <small>默认直连 · 第三方代理需确认</small></summary>
         <div class="advanced-fetch-body">
       <label>抓取方式</label>
       <select id="i-fetch">
-        <option value="personal">我的服务器（推荐，稳定抓取）</option>
-        <option value="direct">直连（仅源站允许 CORS 时可用）</option>
-        <option value="auto">公共中转兜底（不保证稳定）</option>
+        <option value="personal">我的自建服务器（需自行部署）</option>
+        <option value="direct" selected>直连（仅源站允许 CORS 时可用）</option>
+        <option value="auto">公共代理自动兜底（需确认；第三方可能看到订阅链接）</option>
         <option value="allorigins">仅 allorigins.win</option>
         <option value="codetabs">仅 codetabs.com</option>
         <option value="corslol">仅 api.cors.lol</option>
@@ -292,9 +325,9 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <option value="Netch/1.0">Netch (Windows)</option>
       </select>
       <input type="text" id="i-proxy" placeholder="https://my-proxy/?url={url}&ua={ua}" style="display:none">
-      <div id="ua-hint" class="hint">我的服务器会将上方选择的 UA 转发给订阅源。若返回空壳配置，可尝试切换其他客户端 UA 后重试。</div>
+      <div id="ua-hint" class="hint">直连使用浏览器自身的 UA；已部署自建中转时，可选「我的自建服务器」转发指定 UA。</div>
       <div id="custom-hint" class="hint" style="display:none">自定义代理 URL 支持 <code>{url}</code>（订阅地址）和 <code>{ua}</code>（所选客户端 UA）两个占位符；代理服务需负责转发 UA。</div>
-      <div class="hint">浏览器无法直接修改 User-Agent；“我的服务器”会在服务端代为请求，因此不受该限制。公共中转仅作为无服务器时的临时兜底。</div>
+      <div class="hint">浏览器不能自带绕过源站 CORS 的权限。「我的服务器」需先部署你自己的 relay；公共代理只在你确认信任该服务后使用，并会收到完整订阅地址（可能含凭据）。</div>
         </div>
       </details>
 
@@ -308,7 +341,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
 <div class="pane" id="p-file">
       <label>选择文件</label>
       <input type="file" id="i-file" accept=".yaml,.yml,.json,.txt,.conf,.ini">
-      <div class="hint">支持 .yaml / .yml / .json / .txt / .conf，最大 20MB</div>
+      <div class="hint">根据上游响应和解析上限，每个文件或粘贴输入的大小上限为 8 MiB。</div>
     </div>
   </div>
 
@@ -326,7 +359,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <button type="button" class="choice" data-nt="port" aria-pressed="false"><i class="check"></i><span><b>仅端口/复用</b><small>同地址端口显示复用编号</small></span></button>
       </div>
       <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-line" onclick="resolveNodeIPs(this)">解析域名为 IP</button><button type="button" class="btn btn-line" onclick="refreshNameTags()">刷新标注</button></div>
-      <div class="hint">用于判断机场是否复用入口：同一 <code>server:port</code> 或同一解析 IP 通常代表复用入口；解析使用阿里 DoH，失败时自动回退显示域名。复用计数始终按<b>订阅全量</b>统计，不随删减变化。</div>
+      <div class="hint">用于判断机场是否复用入口：同一 <code>server:port</code> 或同一解析 IP 通常代表复用入口；主动解析会把主机名发给公共 DNS 服务；失败时保留域名。复用计数始终按<b>订阅全量</b>统计，不随删减变化。</div>
     </div>
 
 <div class="filter-box" id="c-filter" style="display:none">
@@ -345,7 +378,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <div id="f-groups" class="f-rows" style="display:none"></div>
 
     </div>
-    <div class="hint" style="margin-top:4px">删减<b>只影响本机</b>生成的配置与导出；中转链接由服务器从源站重新拉取，不会携带这里的删减。</div>
+    <div class="hint" style="margin-top:4px">删减默认只影响本地输出。若要在自建中转保存规则，请在第⑤步创建筛选订阅。</div>
   </div>
 
   <!-- Step 3: 解析订阅 -->
@@ -393,7 +426,7 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
         <button type="button" class="choice on" data-o="rule" aria-pressed="true"><i class="check"></i><span><b>分流规则</b><small>国内直连、代理、广告拦截</small></span></button>
         <button type="button" class="choice" data-o="lan" aria-pressed="false"><i class="check"></i><span><b>允许局域网连接</b><small>仅 Clash Meta 配置生效</small></span></button>
       </div>
-      <div class="btn-row"><button class="btn btn-primary" onclick="gen()">⚙️ 生成所选配置</button><button class="btn btn-line" onclick="createConvertedRelay(this)">🔗 生成转换订阅</button></div>
+      <div class="btn-row"><button class="btn btn-primary" onclick="gen()">⚙️ 生成所选配置</button><button class="btn btn-line" id="btn-converted-relay" onclick="createConvertedRelay(this)">🔗 生成转换订阅</button></div>
       <div class="msg" id="gmsg"></div>
     </div>
     <div class="card" id="result-card">
@@ -404,27 +437,59 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
     </div>
   </div>
 
-  <!-- Step 5: 中转链接 -->
+  <!-- Step 5 -->
   <div class="card step-section" id="step-relay">
-    <h3><span class="step-badge">⑤</span> 中转链接 <span style="color:#7d879c;font-weight:400;font-size:12px">（进阶功能）</span></h3>
-    <p class="step-desc">将订阅 URL 绑定到服务器，生成一个稳定的客户端订阅链接。适合分享订阅或给不支持订阅更新的客户端使用。</p>
-
-<div class="relay-box">
-        <b>🔗 新订阅链接</b><span>用当前 URL 和 UA 创建个人中转链接，可直接粘贴到客户端订阅。</span>
-        <button type="button" class="btn btn-line" onclick="createRelay(this)">生成新的全量订阅链接</button>
-        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成带当前筛选的持续订阅</button>
-        <div id="filtered-relay-feedback" class="relay-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-        <div class="hint">先在上方解析并设置节点删减，再生成筛选中转。客户端每次更新时，服务器都会对最新上游重新应用关键词/协议/端口规则、复用去重和手动删除；筛选规则会保存在此中转链接中。</div>
-        <div id="relay-result" style="display:none"><input type="text" id="relay-url" readonly><div class="btn-row"><button type="button" class="btn btn-line" onclick="copyRelay()">📋 复制链接</button><button type="button" class="btn btn-line" onclick="window.open($('relay-url').value,'_blank')">↗️ 打开验证</button><button type="button" class="btn btn-line" onclick="showRelayQR()">▦ 二维码</button><button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">⬇️ 下载二维码</button></div><div class="qr-wrap" id="relay-qr" style="display:none"></div></div>
+    <h3><span class="step-badge">⑤</span> 自建中转 <small>（可选）</small></h3>
+    <p class="step-desc">自建服务器按需读取上游，为客户端提供稳定订阅链接。订阅链接和管理凭据均须保密。</p>
+    <div id="relay-setup" class="relay-box">
+      <b>此版本未连接中转服务器</b>
+      <span>本地解析和导出不受影响。要用持续更新、缓存管理和一键导入，请在自己的 HTTPS 站点启用中转。</span>
+      <a href="https://github.com/1131888403/subconv-open/blob/main/docs/SELF_HOST.md" target="_blank" rel="noopener noreferrer">查看自建指南 ↗</a>
+    </div>
+    <div id="public-relay-controls" hidden>
+      <div class="relay-box">
+        <b>中转订阅</b>
+        <span>创建会将 URL、UA 和指定规则发给自建服务器。浏览器将来源和管理凭据写入本机历史，请勿在公共设备使用。</span>
+        <div class="btn-row"><button type="button" class="btn btn-line" onclick="createRelay(this)">生成全量订阅</button>
+        <button type="button" class="btn btn-primary" id="btn-filtered-relay" onclick="createFilteredRelay(this)">生成筛选订阅</button></div>
+        <div class="hint">筛选订阅会保存关键词、协议、端口、精确去重和最多 300 项手动删除。正则、单点强制保留只支持本机。转换订阅请在第④步创建。</div>
+        <div id="relay-edit" hidden>
+          <b id="relay-edit-label"></b>
+          <select id="relay-edit-mode" aria-label="编辑中转模式"><option value="full">全量</option><option value="filtered">筛选</option><option value="converted">转换</option></select>
+          <div class="btn-row"><button type="button" class="btn btn-primary" onclick="updateActiveRelay(this)">原地更新</button>
+          <button type="button" class="btn btn-line" onclick="publicExitEdit()">退出编辑</button></div>
+        </div>
+        <div id="relay-result" hidden>
+          <input type="text" id="relay-url" readonly aria-label="订阅链接">
+          <div class="btn-row">
+            <button type="button" class="btn btn-line" onclick="copyRelay()">复制链接</button>
+            <button type="button" class="btn btn-primary" onclick="openQuickImportRelay($('relay-url').value)">一键导入</button>
+            <button type="button" class="btn btn-line" onclick="showRelayQR()">二维码</button>
+            <button type="button" class="btn btn-line" id="relay-qr-down" style="display:none" onclick="downloadRelayQR()">下载二维码</button>
+          </div>
+          <div class="qr-wrap" id="relay-qr" style="display:none"></div>
+        </div>
       </div>
-
-    <div class="relay-notice">
-      <b>⚠️ 两种持续订阅链接</b><br>
-      • <b>全量订阅链接</b>：按原样从上游更新，只应用创建时固定的 UA 和节点名标注。<br>
-      • <b>带当前筛选的持续订阅</b>：创建时保存关键词/协议/端口规则、复用去重和手动删除项；之后每次客户端刷新，都会对最新上游重新应用这些规则。新增节点会按规则自动处理，节点改名或入口变更后，原来的手动删除项可能不再匹配。<br>
-      • 持续中转筛选暂不支持正则规则（<code>re/...</code>），以避免服务端高耗时匹配；请使用关键词、协议、端口、豁免规则或复用去重。<br>
-      • 规则在创建时复制到服务器，之后修改网页筛选不会改变已生成链接；要更新规则请重新创建。IP 解析结果不会传递，服务器自行解析。<br><br>
-      <b>提示</b>：中转 URL 本身相当于访问凭据，请勿公开分享。若筛选后没有剩余节点，客户端会收到转换失败而不是空订阅。
+      <div class="relay-status-box">
+        <label for="public-status-url">已有本站订阅链接 · 查询状态不会回源</label>
+        <input id="public-status-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/sub/…">
+        <div class="btn-row"><button class="btn btn-line mini" type="button" onclick="publicHistoryAddFromUrl()">保存到本机历史</button><button type="button" class="btn btn-line mini" onclick="publicCheckStatusFromUrl(this)">查状态</button></div>
+      </div>
+      <div id="relay-feedback" class="relay-feedback" role="status" aria-live="polite" hidden></div>
+      <div class="relay-box"><b>本机历史 <span id="relay-history-count"></span></b>
+        <span>只保留最近 30 条。清空存储或被新记录挤出后，管理凭据无法找回。手动粘贴的链接只能读取，不能编辑、刷新缓存或吊销。</span>
+        <button type="button" class="btn btn-line mini" id="relay-history-clear" onclick="clearRelayHistory()" hidden>清空本机历史</button>
+        <div id="relay-history-list"></div>
+      </div>
+    </div>
+  </div>
+  <div id="quick-import-modal" role="dialog" aria-modal="true" aria-labelledby="quick-import-title" hidden>
+    <div class="import-dialog"><h3 id="quick-import-title">选择导入客户端</h3><p id="quick-import-status"></p>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('bettbox')">Bettbox</button>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('verge')">Clash Verge Rev</button>
+      <button type="button" class="btn btn-primary" onclick="launchQuickImport('v2rayng')">v2rayNG</button>
+      <button type="button" class="btn btn-line" onclick="copyQuickImportRelay()">复制普通订阅链接</button>
+      <button type="button" class="btn btn-line" onclick="closeQuickImport()">关闭</button>
     </div>
   </div>
 
@@ -434,27 +499,28 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
       <b style="color:#c8d3e8">输入</b>：Base64 URI 列表、明文 URI 列表、Clash / Clash Meta YAML（含 flow 风格 <code>{ }</code>）、sing-box JSON、Surge CONF。<br>
       <b style="color:#c8d3e8">协议</b>：VMess、VLESS（Reality + xtls-rprx-vision）、Trojan、SS / SS2022、SSR、Hysteria2、TUIC、WireGuard、AnyTLS、Socks5 / HTTP。<br>
       <b style="color:#c8d3e8">输出</b>：Clash YAML、sing-box JSON、v2ray Base64 订阅、Surge、Quantumult X。<br>
-      <b style="color:#c8d3e8">隐私</b>：转换全部在本机浏览器完成；除你主动选择的抓取代理外，不向任何第三方发送数据。
+      <b style="color:#c8d3e8">隐私</b>：粘贴和文件可离线处理。URL 抓取、公共 DNS 解析、启用自建中转和导入外部客户端会传递相应数据。
     </div>
-<p class="foot">SubConv · 单文件版 · 无依赖 · 可离线使用（另附 Python CLI 版本支持 UA 轮换抓取）</p>
-</div>
-
+</details>
+<p class="foot">SubConv v__SUBCONV_VERSION__ · 开源自建版 · 单文件网页可离线转换 · 不提供托管中转</p>
 </div>
 <script>
 /*__APP_JS__*/
 </script>
 <script>
-/* Preview-only experience layer; conversion behavior remains unchanged. */
 (function(){
   const status=document.getElementById('service-status');
-  if(!/^https?:$/.test(location.protocol))return;
-  fetch('/health',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
-    status.classList.add(data.ok?'online':'offline');
-    status.querySelector('span:last-child').textContent=data.ok?'转换服务在线 · 数据在浏览器本地处理':'转换服务暂不可用';
-  }).catch(()=>{
-    status.classList.add('offline');
-    status.querySelector('span:last-child').textContent='服务状态检测失败 · 本地转换仍可使用';
-  });
+  if(SELF_HOSTED_RELAY){
+    status.querySelector('span:last-child').textContent='正在检测自建中转…';
+    relayJson('/health').then(data=>{
+      if(data?.ok!==true)throw Error();
+      status.classList.add('online');
+      status.querySelector('span:last-child').textContent=data.converter?'自建中转在线':'中转在线 · 缺少转换器';
+    }).catch(()=>{
+      status.classList.add('offline');
+      status.querySelector('span:last-child').textContent='自建中转不可用 · 仍可离线转换';
+    });
+  }
   const links=[...document.querySelectorAll('.workflow-nav a')];
   const sections=links.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
   if('IntersectionObserver' in window){
@@ -467,8 +533,5 @@ input[type=text]:hover,input[type=url]:hover,textarea:hover,select:hover{border-
   }
 })();
 </script>
-</body>
-</html>
-
 </body>
 </html>

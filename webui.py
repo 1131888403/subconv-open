@@ -256,7 +256,7 @@ HTML_TEMPLATE = '''
     <div class="container">
         <h1>🔄 SubConv</h1>
         <p class="subtitle">通用订阅转换工具 - Clash / SingBox / V2Ray</p>
-        <p class="legacy-notice"><b>旧版本地界面</b>：此 Flask 页面仅建议在本机使用，不要直接暴露到公网。新功能与安全修复优先维护于 <a href="https://github.com/1131888403/subconv" rel="noopener noreferrer">独立网页构建版</a>。</p>
+        <p class="legacy-notice"><b>旧版本地界面</b>：此 Flask 页面仅建议在本机使用，不要直接暴露到公网。新功能与安全修复优先维护于 <a href="https://github.com/1131888403/subconv-open/releases/latest" rel="noopener noreferrer">独立网页构建版</a>。</p>
 
         <div class="tabs">
             <div class="tab" data-tab="url">URL 抓取已停用</div>

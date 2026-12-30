@@ -2,9 +2,9 @@
 proxies:
   - name: "🇭🇰 香港 VMess"
     type: vmess
-    server: hk1.example.com
+    server: node1.example.com
     port: 443
-    uuid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    uuid: 00000000-0000-4000-8000-000000000001
     alterId: 0
     cipher: auto
     tls: true
@@ -12,61 +12,61 @@ proxies:
     ws-opts:
       path: /vmess
       headers:
-        Host: hk1.example.com
-    servername: hk1.example.com
+        Host: ws1.example.com
+    servername: tls1.example.com
     skip-cert-verify: false
 
   - name: "🇺🇸 美国 VLESS Reality"
     type: vless
-    server: us1.example.com
+    server: node2.example.com
     port: 443
-    uuid: b2c3d4e5-f6a7-8901-bcde-f12345678901
+    uuid: 00000000-0000-4000-8000-000000000002
     network: tcp
     tls: true
     reality-opts:
-      public-key: abcdef1234567890
-      short-id: 12345678
-    servername: us1.example.com
+      public-key: SYNTHETIC-REALITY-KEY-01
+      short-id: "c0ffee01"
+    servername: tls2.example.com
     skip-cert-verify: false
 
   - name: "🇯🇵 日本 Trojan"
     type: trojan
-    server: jp1.example.com
+    server: node3.example.com
     port: 443
-    password: trojan_password_123
+    password: SYNTHETIC-PASSWORD-03
     network: ws
     ws-opts:
       path: /trojan
       headers:
-        Host: jp1.example.com
-    sni: jp1.example.com
+        Host: ws3.example.com
+    sni: tls3.example.com
     skip-cert-verify: false
 
   - name: "🇸🇬 新加坡 Shadowsocks"
     type: ss
-    server: sg1.example.com
+    server: node4.example.com
     port: 8388
     cipher: chacha20-ietf-poly1305
-    password: ss_password_123
+    password: SYNTHETIC-PASSWORD-04
 
   - name: "🇰🇷 韩国 Hysteria2"
     type: hysteria2
-    server: kr1.example.com
+    server: node5.example.com
     port: 443
-    password: hy2_password_123
-    sni: kr1.example.com
+    password: SYNTHETIC-PASSWORD-05
+    sni: tls5.example.com
     skip-cert-verify: false
     alpn:
       - h3
     obfs: salamander
-    obfs-password: obfs_pass_123
+    obfs-password: SYNTHETIC-OBFS-05
 
   - name: "🇩🇪 德国 Tuic"
     type: tuic
-    server: de1.example.com
+    server: node6.example.com
     port: 443
-    uuid: c3d4e5f6-a7b8-9012-cdef-123456789012
-    password: tuic_password_123
+    uuid: 00000000-0000-4000-8000-000000000006
+    password: SYNTHETIC-PASSWORD-06
     congestion-controller: bbr
     udp-relay-mode: native
     alpn:

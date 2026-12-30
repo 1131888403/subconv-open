@@ -1,64 +1,118 @@
-# 可选：在 nginx.conf 的 http {} 中定义限流区，再取消心跳 location 内 limit_req 的注释：
-# limit_req_zone $binary_remote_addr zone=subconv_online:10m rate=12r/m;
+# Example only: install in the site's server context and replace the example
+# hostname, certificate paths, htpasswd path and token placeholder yourself.
+# The token is sent only as an internal request header; never put it in a URL.
 server {
     listen 80;
     server_name subconv.example.com;
-    root /var/www/subconv;
-    location ^~ /.well-known/acme-challenge/ { try_files $uri =404; }
+    access_log off;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/subconv; try_files $uri =404; }
     location / { return 301 https://$host$request_uri; }
 }
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
     server_name subconv.example.com;
+    access_log off;
+    root /var/www/subconv;
+    index index.html;
     ssl_certificate /etc/letsencrypt/live/subconv.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/subconv.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    location = /health { proxy_pass http://127.0.0.1:8787/health; proxy_set_header Host $host; }
-    # Anonymous online-presence heartbeat and read-only count.
-    location = /online/heartbeat {
-        # limit_req zone=subconv_online burst=6 nodelay;
-        proxy_pass http://127.0.0.1:8787/online/heartbeat;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_cache off;
-        client_max_body_size 1k;
-    }
-    location = /online/count {
-        proxy_pass http://127.0.0.1:8787/online/count;
+
+    # Public read-only routes: /sub/<id> is a bearer URL for subscription clients.
+    # Do not add HTTP Basic auth here; compatible clients cannot answer a prompt.
+    location = /health {
+        proxy_pass http://127.0.0.1:8787/health;
         proxy_set_header Host $host;
         proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
     }
-    # Personal browser endpoint: Nginx keeps the upstream token server-side.
-    # It accepts only URL + preset UA and forwards the token internally.
-    location = /my-fetch {
-        proxy_pass http://127.0.0.1:8787/fetch?token=__SUBCONV_TOKEN__&url=$arg_url&ua=$arg_ua&tag=$arg_tag;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_connect_timeout 10s;
-        proxy_read_timeout 35s;
-    }
-    # Creates an opaque client subscription link; token remains server-side.
-    location = /my-create {
-        proxy_pass http://127.0.0.1:8787/create?token=__SUBCONV_TOKEN__&url=$arg_url&ua=$arg_ua&tag=$arg_tag&target=$arg_target&options=$arg_options&filters=$arg_filters;
-        proxy_set_header Host $host;
-        proxy_connect_timeout 10s;
-        proxy_read_timeout 15s;
-    }
-    # Client-facing opaque relay: /sub/<random-id>
     location ^~ /sub/ {
         proxy_pass http://127.0.0.1:8787;
         proxy_set_header Host $host;
         proxy_connect_timeout 10s;
         proxy_read_timeout 35s;
+        proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
     }
-    # Direct API endpoint; requires the server-side token explicitly.
-    location = /fetch {
+    location ^~ /substat/ {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
+    }
+
+    # Browser-only owner operations. Keep behind HTTPS + htpasswd. The browser
+    # sends JSON POSTs; Nginx replaces (does not forward) any caller token header.
+    # Set an independent strong SUBCONV_PROXY_TOKEN in the backend environment,
+    # and replace this placeholder in this private config with that exact value.
+    location = /my-fetch {
+        auth_basic "SubConv private relay";
+        auth_basic_user_file /etc/nginx/subconv.htpasswd;
+        if ($request_method != POST) { return 405; }
+        if ($args != "") { return 400; }
+        if ($content_type !~* "^application/json(?:\\s*;|$)") { return 415; }
+        client_max_body_size 16k;
         proxy_pass http://127.0.0.1:8787/fetch;
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Authorization "";
+        proxy_set_header X-Subconv-Token "__SUBCONV_TOKEN__";
         proxy_connect_timeout 10s;
         proxy_read_timeout 35s;
+        proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
     }
-    root /var/www/subconv;
+    location = /my-create {
+        auth_basic "SubConv private relay";
+        auth_basic_user_file /etc/nginx/subconv.htpasswd;
+        if ($request_method != POST) { return 405; }
+        if ($args != "") { return 400; }
+        if ($content_type !~* "^application/json(?:\\s*;|$)") { return 415; }
+        client_max_body_size 32k;
+        proxy_pass http://127.0.0.1:8787/create;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_set_header X-Subconv-Token "__SUBCONV_TOKEN__";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 35s;
+        proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
+    }
+    location = /my-update {
+        auth_basic "SubConv private relay";
+        auth_basic_user_file /etc/nginx/subconv.htpasswd;
+        if ($request_method != POST) { return 405; }
+        if ($args != "") { return 400; }
+        if ($content_type !~* "^application/json(?:\\s*;|$)") { return 415; }
+        client_max_body_size 32k;
+        proxy_pass http://127.0.0.1:8787/update;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_set_header X-Subconv-Token "__SUBCONV_TOKEN__";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 35s;
+        proxy_cache off;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        access_log off;
+    }
+
+    # Do not publish backend /fetch, /create, /update, /refresh, or any other
+    # internal route. Everything else is static UI (SPA fallback only).
     location / { try_files $uri $uri/ /index.html; }
 }

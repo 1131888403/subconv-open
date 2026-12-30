@@ -1,45 +1,51 @@
-#!/bin/bash
-# SubConv 测试脚本
+#!/bin/sh
+# 离线 CLI 冒烟测试：仅使用合成输入，不输出节点或配置内容。
+set -eu
+umask 077
 
-cd /var/minis/workspace/subconv
+cd -- "$(dirname -- "$0")"
+case ${TMPDIR:-/tmp} in
+    /*) tmp_root=${TMPDIR:-/tmp} ;;
+    *) tmp_root=./$TMPDIR ;;
+esac
+tmp=$(mktemp -d "$tmp_root/subconv-test.XXXXXXXXXX")
+trap 'rm -rf -- "$tmp"' 0
+trap 'exit 1' HUP INT TERM
 
-echo "========================================="
-echo "SubConv 订阅转换工具 - 测试套件"
-echo "========================================="
-echo ""
+if ! python3 -IB -c 'import yaml' >/dev/null 2>&1; then
+    printf '%s\n' '需要 Python 3 和 PyYAML（可在虚拟环境中安装）。' >&2
+    exit 1
+fi
 
-# 测试 1: Clash YAML 输入
-echo "📋 测试 1: Clash YAML 输入"
-python3 subconv -i test-subscription.yaml -l
-echo ""
+cat > "$tmp/subscription.yaml" <<'YAML'
+proxies:
+  - name: Synthetic smoke node
+    type: ss
+    server: proxy.example.invalid
+    port: 443
+    cipher: aes-128-gcm
+    password: synthetic-test-only
+YAML
+python3 -IB -c 'import base64; print(base64.b64encode(b"trojan://synthetic-test-only@proxy.example.invalid:443#smoke\n").decode())' > "$tmp/subscription.txt"
 
-# 测试 2: Base64 URI 输入
-echo "📋 测试 2: Base64 URI 输入"
-python3 subconv -i test-base64.txt -l
-echo ""
+run_cli() {
+    label=$1
+    shift
+    if ! python3 -IB ./subconv "$@" >/dev/null 2>&1; then
+        printf '失败：%s\n' "$label" >&2
+        exit 1
+    fi
+    printf '通过：%s\n' "$label"
+}
 
-# 测试 3: 转换为 Clash
-echo "📋 测试 3: 转换为 Clash 格式"
-python3 subconv -i test-subscription.yaml -o output-clash.yaml -t clash
-echo ""
+run_cli '读取 Clash YAML' -i "$tmp/subscription.yaml" -l
+run_cli '读取 Base64 订阅' -i "$tmp/subscription.txt" -l
 
-# 测试 4: 转换为 SingBox
-echo "📋 测试 4: 转换为 SingBox 格式"
-python3 subconv -i test-subscription.yaml -o output-singbox.json -t singbox
-echo ""
-
-# 测试 5: 转换为 V2Ray
-echo "📋 测试 5: 转换为 V2Ray 格式"
-python3 subconv -i test-subscription.yaml -o output-v2ray.txt -t v2ray
-echo ""
-
-# 测试 6: 验证输出文件
-echo "📋 测试 6: 验证输出文件"
-echo "Clash 输出大小：$(wc -c < output-clash.yaml) bytes"
-echo "SingBox 输出大小：$(wc -c < output-singbox.json) bytes"
-echo "V2Ray 输出大小：$(wc -c < output-v2ray.txt) bytes"
-echo ""
-
-echo "========================================="
-echo "✅ 所有测试完成!"
-echo "========================================="
+for target in clash singbox v2ray; do
+    output="$tmp/output-$target"
+    run_cli "转换为 $target" -i "$tmp/subscription.yaml" -o "$output" -t "$target"
+    if [ ! -s "$output" ]; then
+        printf '失败：%s 未生成非空输出\n' "$target" >&2
+        exit 1
+    fi
+done

@@ -8,12 +8,173 @@ import json
 import yaml
 import base64
 import urllib.parse
+import urllib.error
+import urllib.request
+import http.client
+import socket
+import ssl
+import ipaddress
 import re
 import hashlib
 from datetime import datetime, timezone
 from typing import Any, Optional
 from dataclasses import dataclass, asdict
 from enum import Enum
+from pathlib import Path
+
+
+MAX_SUBSCRIPTION_BYTES = 8 * 1024 * 1024
+MAX_YAML_NODES = 100000
+MAX_YAML_DEPTH = 80
+MAX_YAML_ALIASES = 256
+_NON_PUBLIC_V6 = tuple(ipaddress.ip_network(cidr) for cidr in (
+    '64:ff9b::/96', '64:ff9b:1::/48', '2001::/32', '2002::/16', 'fec0::/10',
+))
+
+
+class BoundedSafeLoader(yaml.SafeLoader):
+    """SafeLoader with resource bounds for untrusted subscription YAML."""
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._subconv_nodes = 0
+        self._subconv_depth = 0
+        self._subconv_aliases = 0
+
+    def compose_node(self, parent, index):
+        self._subconv_nodes += 1
+        if self._subconv_nodes > MAX_YAML_NODES:
+            raise yaml.YAMLError('YAML node limit exceeded')
+        if self._subconv_depth >= MAX_YAML_DEPTH:
+            raise yaml.YAMLError('YAML nesting limit exceeded')
+        if self.check_event(yaml.events.AliasEvent):
+            self._subconv_aliases += 1
+            if self._subconv_aliases > MAX_YAML_ALIASES:
+                raise yaml.YAMLError('YAML alias limit exceeded')
+        self._subconv_depth += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self._subconv_depth -= 1
+
+
+def safe_load_subscription_yaml(content):
+    if isinstance(content, bytes):
+        size = len(content)
+    elif isinstance(content, str):
+        size = len(content.encode('utf-8', 'replace'))
+    else:
+        raise ValueError('YAML input must be text or bytes')
+    if size > MAX_SUBSCRIPTION_BYTES:
+        raise ValueError('subscription YAML exceeds 8MB')
+    try:
+        return yaml.load(content, Loader=BoundedSafeLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError('invalid or oversized subscription YAML') from exc
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, 'redirects disabled', headers, fp)
+
+
+def _public_ip(value):
+    try:
+        text = str(value).strip().strip('[]')
+        if '%' in text:
+            return False
+        ip = ipaddress.ip_address(text)
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            elif any(ip in net for net in _NON_PUBLIC_V6):
+                return False
+        return bool(ip.is_global and not ip.is_multicast and not ip.is_reserved)
+    except ValueError:
+        return False
+
+
+def _public_ips(host):
+    host = str(host or '').strip().strip('[]')
+    if not host:
+        return []
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return [host] if _public_ip(host) else []
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return []
+    ips = []
+    for info in infos:
+        addr = info[4][0]
+        if not _public_ip(addr):
+            return []
+        if addr not in ips:
+            ips.append(addr)
+    return ips
+
+
+def _valid_public_url(raw):
+    if not isinstance(raw, str) or not raw or len(raw) > 8192 or re.search(r'[\x00-\x20\x7f\\]', raw):
+        return None
+    try:
+        u = urllib.parse.urlsplit(raw)
+        if u.scheme not in ('http', 'https') or not u.hostname or u.username is not None or u.password is not None:
+            return None
+        if u.port not in (None, 80, 443) or not _public_ips(u.hostname):
+            return None
+        return u
+    except (ValueError, UnicodeError, OSError):
+        return None
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        ips = _public_ips(self.host)
+        if not ips:
+            raise ValueError('blocked non-public upstream')
+        last = None
+        for ip in ips:
+            try:
+                self.sock = socket.create_connection((ip, self.port), self.timeout, self.source_address)
+                return
+            except OSError as exc:
+                last = exc
+        raise last or OSError('upstream connection failed')
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        ips = _public_ips(self.host)
+        if not ips:
+            raise ValueError('blocked non-public upstream')
+        last = None
+        for ip in ips:
+            try:
+                sock = socket.create_connection((ip, self.port), self.timeout, self.source_address)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError as exc:
+                last = exc
+        raise last or OSError('upstream TLS connection failed')
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PinnedHTTPConnection, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PinnedHTTPSConnection, req, context=ssl.create_default_context())
+
+
+_SAFE_URL_OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), NoRedirect, _PinnedHTTPHandler(), _PinnedHTTPSHandler()
+)
 
 
 class Protocol(Enum):
@@ -52,6 +213,10 @@ class Node:
     obfs_password: Optional[str] = None
     # Hysteria2
     obfs_type: Optional[str] = None
+    ports: Optional[str] = None
+    mport: Optional[str] = None
+    up: Optional[str] = None
+    down: Optional[str] = None
     # Tuic
     congestion_control: Optional[str] = None
     udp_relay_mode: Optional[str] = None
@@ -178,7 +343,7 @@ class SubscriptionParser:
     def parse_clash_yaml(content: str) -> list[dict]:
         """解析 Clash YAML 配置"""
         try:
-            config = yaml.safe_load(content)
+            config = safe_load_subscription_yaml(content)
             return config.get('proxies', [])
         except:
             return []
@@ -559,11 +724,14 @@ class ClashConverter:
         default_config = {
             'mixed-port': 7890,
             'allow-lan': False,
+            'bind-address': '127.0.0.1',
             'mode': 'rule',
             'log-level': 'info',
             'dns': {
                 'enable': True,
-                'nameserver': ['1.1.1.1', '8.8.8.8'],
+                'nameserver': ['223.5.5.5', '119.29.29.29'],
+                'fallback': ['1.1.1.1', '8.8.8.8'],
+                'fallback-filter': {'geoip': True, 'geoip-code': 'CN'},
             },
             'proxies': proxies,
             'proxy-groups': [
@@ -576,7 +744,9 @@ class ClashConverter:
                     'name': 'AUTO',
                     'type': 'url-test',
                     'url': 'http://www.gstatic.com/generate_204',
-                    'interval': 300,
+                    'interval': 3600,
+                    'tolerance': 50,
+                    'lazy': True,
                     'proxies': [p.get('name', '') for p in proxies[:50]],
                 },
                 {
@@ -596,6 +766,7 @@ class ClashConverter:
                 'MATCH,🚀 节点选择',
             ],
         }
+
 
         if config_template:
             default_config.update(config_template)
@@ -686,10 +857,15 @@ class ClashConverter:
                     'type': 'hysteria2',
                     'server': node.server,
                     'port': node.port,
+                    'ports': node.ports,
+                    'mport': node.mport,
+                    'up': node.up,
+                    'down': node.down,
                     'password': node.password,
                     'sni': node.sni,
                     'alpn': node.alpn,
                     'skip-cert-verify': node.allow_insecure,
+                    'fingerprint': node.fingerprint,
                     'obfs': node.obfs_type,
                     'obfs-password': node.obfs_password,
                 }
@@ -777,7 +953,7 @@ class SingBoxConverter:
                     'tag': 'auto',
                     'outbounds': [o.get('tag', '') for o in outbounds[:50]],
                     'url': 'http://www.gstatic.com/generate_204',
-                    'interval': '3m',
+                    'interval': '1h',
                 },
                 {'type': 'direct', 'tag': 'direct'},
                 {'type': 'block', 'tag': 'block'},
@@ -790,12 +966,6 @@ class SingBoxConverter:
                     {'outbound': 'any', 'server': 'local'},
                 ],
                 'auto_detect_interface': True,
-            },
-            'experimental': {
-                'clash_api': {
-                    'external_controller': '127.0.0.1:9090',
-                    'external_ui': 'ui',
-                },
             },
         }
 
@@ -1091,29 +1261,30 @@ class SubConv:
     ]
 
     def load_from_url(self, url: str, quiet: bool = False) -> bool:
-        """从 URL 加载订阅，自动尝试多个 User-Agent"""
-        import urllib.request
-        import ssl
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-
+        """Load a public HTTPS/HTTP subscription with bounded, pinned retrieval."""
+        if _valid_public_url(url) is None:
+            if not quiet:
+                print('加载 URL 失败：仅允许公网 HTTP(S) 地址，且禁止重定向、凭据和非标准端口')
+            return False
         last_err = None
         for ua in self.USER_AGENTS:
             try:
-                req = urllib.request.Request(url, headers={'User-Agent': ua})
-                with urllib.request.urlopen(req, timeout=20, context=ctx) as response:
-                    content = response.read().decode('utf-8', errors='replace')
+                req = urllib.request.Request(url, headers={'User-Agent': ua, 'Accept': '*/*'})
+                with _SAFE_URL_OPENER.open(req, timeout=20) as response:
+                    content_bytes = response.read(MAX_SUBSCRIPTION_BYTES + 1)
+                    if len(content_bytes) > MAX_SUBSCRIPTION_BYTES:
+                        raise ValueError('订阅响应超过 8MB 限制')
+                    content = content_bytes.decode('utf-8', errors='replace')
                     self._read_subscription_headers(response.headers)
                 if self.load_from_content(content, quiet=True):
                     if not quiet:
-                        print(f"使用 UA [{ua}] 加载成功")
+                        print(f'使用 UA [{ua}] 加载成功')
                     return True
-            except Exception as e:
-                last_err = e
+            except Exception as exc:
+                last_err = exc
                 continue
-
-        print(f"加载 URL 失败: {last_err}")
+        if not quiet:
+            print('加载 URL 失败：%s' % type(last_err).__name__)
         return False
 
     def _read_subscription_headers(self, headers) -> None:
@@ -1140,6 +1311,10 @@ class SubConv:
 
     def load_from_content(self, content: str, quiet: bool = False) -> bool:
         """从内容加载订阅"""
+        if not isinstance(content, str) or len(content.encode('utf-8', 'replace')) > MAX_SUBSCRIPTION_BYTES:
+            if not quiet:
+                print('订阅内容超过 8MB 限制')
+            return False
         content = content.strip()
         if not content:
             return False
@@ -1215,6 +1390,15 @@ class SubConv:
                 if public_key or short_id:
                     reality_opts = {'public_key': public_key, 'short_id': str(short_id or '')}
             fingerprint = proxy.get('client-fingerprint', proxy.get('fingerprint', 'chrome'))
+            ws_opts = proxy.get('ws-opts') if isinstance(proxy.get('ws-opts'), dict) else {}
+            ws_headers = ws_opts.get('headers') if isinstance(ws_opts.get('headers'), dict) else (
+                proxy.get('ws-headers') if isinstance(proxy.get('ws-headers'), dict) else None
+            )
+            ws_path = ws_opts.get('path') or proxy.get('ws-path')
+            ws_host = (ws_headers.get('Host') or ws_headers.get('host') or '') if ws_headers else ''
+            grpc_opts = proxy.get('grpc-opts') if isinstance(proxy.get('grpc-opts'), dict) else {}
+            grpc_service_name = grpc_opts.get('grpc-service-name') or grpc_opts.get('grpc_service_name')
+            network = proxy.get('network') or 'tcp'
 
             if proxy_type == 'vmess':
                 return Node(
@@ -1225,9 +1409,11 @@ class SubConv:
                     uuid=proxy.get('uuid', ''),
                     method=proxy.get('cipher', 'auto'),
                     security='tls' if proxy.get('tls') else 'none',
-                    network=proxy.get('network', 'tcp'),
-                    path=proxy.get('ws-path', '/'),
-                    host=proxy.get('ws-headers', {}).get('Host', ''),
+                    network=network,
+                    path=ws_path if ws_path is not None else '/',
+                    host=ws_host,
+                    headers=ws_headers,
+                    grpc_service_name=grpc_service_name,
                     sni=proxy.get('servername', ''),
                     skip_cert_verify=proxy.get('skip-cert-verify', False),
                     fingerprint=fingerprint,
@@ -1241,8 +1427,12 @@ class SubConv:
                     port=proxy.get('port', 443),
                     uuid=proxy.get('uuid', ''),
                     flow=proxy.get('flow', ''),
-                    security='reality' if proxy.get('reality-opts') else ('tls' if proxy.get('tls') else 'none'),
-                    network=proxy.get('network', 'tcp'),
+                    security='reality' if reality_opts else ('tls' if proxy.get('tls') else 'none'),
+                    network=network,
+                    path=ws_path if network == 'ws' else None,
+                    host=ws_host if network == 'ws' else None,
+                    headers=ws_headers if network == 'ws' else None,
+                    grpc_service_name=grpc_service_name if network == 'grpc' else None,
                     sni=proxy.get('servername', ''),
                     allow_insecure=proxy.get('skip-cert-verify', False),
                     fingerprint=fingerprint,
@@ -1256,7 +1446,11 @@ class SubConv:
                     server=proxy.get('server', ''),
                     port=proxy.get('port', 443),
                     password=proxy.get('password', ''),
-                    network=proxy.get('network', 'tcp'),
+                    network=network,
+                    path=ws_path if network == 'ws' else None,
+                    host=ws_host if network == 'ws' else None,
+                    headers=ws_headers if network == 'ws' else None,
+                    grpc_service_name=grpc_service_name if network == 'grpc' else None,
                     sni=proxy.get('sni', ''),
                     allow_insecure=proxy.get('skip-cert-verify', False),
                     fingerprint=fingerprint,
@@ -1281,9 +1475,14 @@ class SubConv:
                     password=proxy.get('password', ''),
                     sni=proxy.get('sni', ''),
                     allow_insecure=proxy.get('skip-cert-verify', False),
-                    alpn=proxy.get('alpn', ['h3']),
-                    obfs_type=proxy.get('obfs', ''),
-                    obfs_password=proxy.get('obfs-password', ''),
+                    alpn=proxy.get('alpn'),
+                    fingerprint=proxy.get('fingerprint'),
+                    ports=str(proxy['ports']) if proxy.get('ports') is not None else None,
+                    mport=str(proxy['mport']) if proxy.get('mport') is not None else None,
+                    up=str(proxy['up']) if proxy.get('up') is not None else None,
+                    down=str(proxy['down']) if proxy.get('down') is not None else None,
+                    obfs_type=proxy.get('obfs') or None,
+                    obfs_password=proxy.get('obfs-password') or None,
                 )
             elif proxy_type == 'tuic':
                 return Node(
@@ -1457,6 +1656,8 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description='订阅转换工具 - SubConv')
+    version = Path(__file__).with_name('VERSION').read_text(encoding='utf-8').strip()
+    parser.add_argument('--version', action='version', version=f'SubConv {version}')
     parser.add_argument('-i', '--input', required=True, help='输入订阅 URL 或文件路径')
     parser.add_argument('-o', '--output', help='输出文件路径')
     parser.add_argument('-t', '--target', choices=['clash', 'singbox', 'v2ray'], default='clash',
